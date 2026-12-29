@@ -1,0 +1,683 @@
+<!-- home.html -->
+<div id="view-dashboard" class="space-y-8">
+  
+  <!-- Banner con la Bandera de Gualeguaychú y Encabezado Principal -->
+  <div class="bg-gradient-to-r from-white via-slate-50 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm dark:shadow-xl relative overflow-hidden transition-colors duration-200">
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      
+      <div class="flex items-center gap-4">
+        <!-- Bandera Oficial de Gualeguaychú -->
+        <div class="w-14 h-14 rounded-2xl overflow-hidden border-2 border-slate-200 dark:border-slate-700 shadow-md flex-shrink-0 bg-slate-100 dark:bg-slate-950 p-0.5">
+          <img 
+            src="https://lh3.googleusercontent.com/d/1EZ6JYZNcIlKy5aNtoZrGhveV4qK-Fx97" 
+            alt="Bandera de Gualeguaychú"
+            class="w-full h-full object-cover rounded-xl"
+            onerror="this.onerror=null; this.src='https://drive.google.com/uc?export=view&id=1EZ6JYZNcIlKy5aNtoZrGhveV4qK-Fx97';"
+          />
+        </div>
+
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+              Río Gualeguaychú
+            </h2>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-600/10 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-500/20 font-mono">
+              Puerto Gualeguaychú
+            </span>
+            <span id="syncStatusBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono transition-all bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              Al día
+            </span>
+          </div>
+          <p class="text-xs text-slate-600 dark:text-slate-300 mt-1">
+            Datos obtenidos desde 
+            <a href="https://gualeguaychu.gov.ar/alturadelrio" target="_blank" rel="noopener noreferrer" class="text-cyan-700 dark:text-cyan-400 hover:underline font-semibold">gualeguaychu.gov.ar/alturadelrio</a>
+          </p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Banner Diferido de Instalación PWA (Permanece accesible para Android, iPhone y Escritorio) -->
+  <div id="pwaInstallBanner" class="p-4 rounded-2xl bg-gradient-to-r from-cyan-600/10 via-slate-50 to-cyan-600/10 dark:from-cyan-950/40 dark:via-slate-900 dark:to-cyan-950/40 border border-cyan-500/30 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all">
+    <div class="flex items-center gap-3.5">
+      <div class="w-10 h-10 rounded-xl bg-cyan-600/20 text-cyan-600 dark:text-cyan-400 flex items-center justify-center text-xl flex-shrink-0 shadow-inner">
+        📲
+      </div>
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h4 class="text-sm font-extrabold text-slate-900 dark:text-white">Instalar App para alertas en vivo</h4>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-cyan-500/20 text-cyan-700 dark:text-cyan-300">
+            PWA Multiplataforma
+          </span>
+        </div>
+        <p class="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+          Agrega la aplicación a tu pantalla de inicio para recibir alertas sonoras y monitorear la altura sin abrir el navegador.
+        </p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto">
+      <button 
+        id="btnTriggerPwaInstall" 
+        onclick="desencadenarInstalacionPWA()" 
+        class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white font-bold text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+      >
+        <span>📥 Instalar en este dispositivo</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Sección: Altura Actual + Detalles & Consecuencias -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    
+    <!-- Tarjeta Principal de Medición (ALTURA DEL RÍO - Puerto Local & Puerto Boca) -->
+    <div class="lg:col-span-1 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm dark:shadow-xl flex flex-col justify-between transition-colors duration-200">
+      <div class="space-y-4">
+        <!-- Encabezado idéntico a la web oficial y la imagen: ALTURA DEL RIO -->
+        <div class="pb-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <span class="text-xs font-black text-slate-900 dark:text-slate-100 tracking-wider uppercase flex items-center gap-2">
+            <span>🌊</span> ALTURA DEL RIO
+          </span>
+          <span class="text-[10px] font-bold font-mono px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-500/20">
+            Escalas Oficiales
+          </span>
+        </div>
+
+        <!-- 1. PUERTO LOCAL -->
+        <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800/90 transition-all">
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-1.5">
+            <div class="flex items-baseline gap-2 flex-wrap">
+              <span class="text-base sm:text-lg font-black text-slate-900 dark:text-white">Río</span>
+              <span id="mainHeightVal" class="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white font-mono tracking-tight bg-slate-200/80 dark:bg-slate-800/80 px-2 py-0.5 rounded-lg border border-slate-300 dark:border-slate-700">
+                --.--
+              </span>
+              <span class="text-base sm:text-lg font-black text-slate-900 dark:text-white">Puerto Local</span>
+              <!-- Flecha comparada con la hora anterior -->
+              <span id="localArrowIcon" class="text-2xl font-black text-cyan-600 dark:text-cyan-400 transition-transform inline-block" title="Río comparado con hora anterior">
+                ⬇
+              </span>
+            </div>
+            
+            <!-- Badge con variación respecto a la hora anterior -->
+            <span id="localTrendBadge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/20 flex items-center gap-1">
+              <span id="localTrendLabel">--</span>
+              <span id="localDiffVal" class="opacity-80"></span>
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-200/80 dark:border-slate-800/80">
+            <span>Última actualización: <strong id="lastTimeRecord" class="font-bold text-slate-800 dark:text-slate-200">--hs.</strong></span>
+            <span id="localVsPrevHour" class="text-[10px] font-medium text-slate-500 dark:text-slate-400">vs. hora anterior</span>
+          </div>
+        </div>
+
+        <!-- 2. PUERTO BOCA (4ta columna en base de datos) -->
+        <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800/90 transition-all">
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-1.5">
+            <div class="flex items-baseline gap-2 flex-wrap">
+              <span class="text-base sm:text-lg font-black text-slate-900 dark:text-white">Río</span>
+              <span id="bocaHeightVal" class="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white font-mono tracking-tight bg-slate-200/80 dark:bg-slate-800/80 px-2 py-0.5 rounded-lg border border-slate-300 dark:border-slate-700">
+                --.--
+              </span>
+              <span class="text-base sm:text-lg font-black text-slate-900 dark:text-white">Puerto Boca</span>
+              <!-- Flecha comparada con la hora anterior -->
+              <span id="bocaArrowIcon" class="text-2xl font-black text-emerald-600 dark:text-emerald-400 transition-transform inline-block" title="Río comparado con hora anterior">
+                ⬇
+              </span>
+            </div>
+
+            <!-- Badge con variación respecto a la hora anterior -->
+            <span id="bocaTrendBadge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 flex items-center gap-1">
+              <span id="bocaTrendLabel">--</span>
+              <span id="bocaDiffVal" class="opacity-80"></span>
+            </span>
+          </div>
+
+          <div class="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 pt-2 border-t border-slate-200/80 dark:border-slate-800/80">
+            <span>Última actualización: <strong id="bocaLastTimeRecord" class="font-bold text-slate-800 dark:text-slate-200">--hs.</strong></span>
+            <span id="bocaVsPrevHour" class="text-[10px] font-medium text-slate-500 dark:text-slate-400">vs. hora anterior</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Tarjeta de DETALLES Y CONSECUENCIAS (Con Carrusel de Imágenes) -->
+    <div class="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm dark:shadow-xl flex flex-col justify-between transition-colors duration-200">
+      <div>
+        <div class="pb-4 border-b border-slate-200 dark:border-slate-800">
+          <span class="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider block">
+            📋 DETALLES Y CONSECUENCIAS DE LA ALTURA
+          </span>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Observaciones e imágenes asociadas a la cota alcanzada por el río
+          </p>
+        </div>
+
+        <!-- Observaciones y Carrusel para la altura actual -->
+        <div id="detallesActualesBox" class="my-5">
+          <!-- Carga dinámica por JavaScript en main.html -->
+          <div class="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs animate-pulse">
+            Cargando observaciones e imágenes de la cota...
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ============================================================================== -->
+  <!-- SISTEMA DE ALERTAS DE ALTURA DE RÍO (PUSH SONORA & EMAIL - 100% GRATUITO)     -->
+  <!-- ============================================================================== -->
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm dark:shadow-xl transition-colors duration-200 space-y-6">
+    
+    <!-- Encabezado del Panel de Alertas -->
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-5 border-b border-slate-200 dark:border-slate-800">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h3 class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            <span>🚨</span> SISTEMA DE ALERTAS DE ALTURA DE RÍO
+          </h3>
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+            100% Gratuito
+          </span>
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-500/20">
+            Google Sheets 'alertas'
+          </span>
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+          Recibe avisos sonoros nativos en tu dispositivo (PWA / Web Push) y notificaciones automáticas en tu correo electrónico cada vez que el río alcance o supere la cota seleccionada.
+        </p>
+      </div>
+
+      <!-- Estado de Permisos Push & Pruebas -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <span id="pushStatusBadge" class="px-3 py-1 rounded-xl text-xs font-bold font-mono bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          Verificando Permisos Push...
+        </span>
+
+        <button 
+          id="btnTestAudioTone"
+          onclick="probarTonoSonoroAlerta()"
+          class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs border border-slate-300 dark:border-slate-700 transition-all flex items-center gap-1 cursor-pointer"
+          title="Emitir tono sonoro acústico de alerta"
+        >
+          <span>🔊 Probar Sonido</span>
+        </button>
+
+        <button 
+          id="btnTestPushPrompt"
+          onclick="probarNotificacionPushSonora()"
+          class="px-3 py-1.5 rounded-xl bg-cyan-600/10 hover:bg-cyan-600/20 text-cyan-700 dark:text-cyan-400 font-bold text-xs border border-cyan-500/30 transition-all flex items-center gap-1 cursor-pointer"
+          title="Probar notificación en pantalla con vibración y sonido"
+        >
+          <span>🧪 Probar Notificación Push</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Grid de Gestión de Alertas (Formulario a la izquierda, Lista de Alertas a la derecha) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      
+      <!-- Columna 1: Formulario de Creación de Alerta -->
+      <div class="lg:col-span-5 bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-5 space-y-4">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+          <h4 class="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+            <span>⚙️</span> Configurar Nueva Alerta
+          </h4>
+          <span class="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Múltiples Cotas</span>
+        </div>
+
+        <form id="formCrearAlerta" onsubmit="event.preventDefault(); procesarCreacionAlerta();" class="space-y-4">
+          
+          <!-- 1. Selección de Puerto de Referencia -->
+          <div>
+            <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              1. Puerto de Referencia:
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="relative flex items-center justify-center p-3 rounded-xl border cursor-pointer transition-all border-cyan-500/40 bg-cyan-500/10 text-cyan-900 dark:text-cyan-200 has-[:checked]:ring-2 has-[:checked]:ring-cyan-500 has-[:checked]:font-extrabold text-xs">
+                <input type="radio" name="alertaPuerto" value="Puerto Local" checked class="sr-only">
+                <span>📍 Puerto Local</span>
+              </label>
+              <label class="relative flex items-center justify-center p-3 rounded-xl border cursor-pointer transition-all border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-300 has-[:checked]:ring-2 has-[:checked]:ring-emerald-500 has-[:checked]:border-emerald-500/50 has-[:checked]:bg-emerald-500/10 has-[:checked]:font-extrabold text-xs">
+                <input type="radio" name="alertaPuerto" value="Puerto Boca" class="sr-only">
+                <span>⚓ Puerto Boca</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- 2. Altura Umbral en Metros -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="alertaAlturaInput" class="text-xs font-bold text-slate-700 dark:text-slate-300">
+                2. Altura Umbral a Monitorear (metros):
+              </label>
+              <span class="text-[11px] font-mono text-cyan-600 dark:text-cyan-400 font-semibold">Ej: 3,50</span>
+            </div>
+
+            <div class="relative">
+              <input 
+                type="number" 
+                id="alertaAlturaInput" 
+                step="0.01" 
+                min="0.50" 
+                max="12.00" 
+                placeholder="3.50" 
+                required
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
+              />
+              <span class="absolute right-3.5 top-2.5 text-xs text-slate-400 font-mono">mts</span>
+            </div>
+
+            <!-- Accesos Rápidos de Cotas Hidrológicas -->
+            <div class="flex items-center gap-1.5 mt-2 flex-wrap">
+              <span class="text-[10px] text-slate-500 dark:text-slate-400">Rápidos:</span>
+              <button type="button" onclick="setPresetCota(2.70)" class="px-2 py-1 rounded-lg text-[10px] font-bold font-mono bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 cursor-pointer">
+                2.70 m
+              </button>
+              <button type="button" onclick="setPresetCota(3.10)" class="px-2 py-1 rounded-lg text-[10px] font-bold font-mono bg-amber-500/20 text-amber-800 dark:text-amber-300 hover:bg-amber-500/30 cursor-pointer">
+                3.10 m (Alerta)
+              </button>
+              <button type="button" onclick="setPresetCota(3.50)" class="px-2 py-1 rounded-lg text-[10px] font-bold font-mono bg-rose-500/20 text-rose-800 dark:text-rose-300 hover:bg-rose-500/30 cursor-pointer">
+                3.50 m (Evacuación)
+              </button>
+            </div>
+          </div>
+
+          <!-- 3. Correo Electrónico para Alertas -->
+          <div>
+            <label for="alertaEmailInput" class="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+              3. Tu Correo Electrónico para Avisos:
+            </label>
+            <div class="relative">
+              <input 
+                type="email" 
+                id="alertaEmailInput" 
+                placeholder="tu-correo@ejemplo.com" 
+                required
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
+              />
+            </div>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              Recibirás un correo formateado con la medición actual y un botón de desuscripción de 1 clic.
+            </p>
+          </div>
+
+          <!-- Botón de Envío -->
+          <button 
+            type="submit" 
+            id="btnGuardarAlerta"
+            class="w-full py-3 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-white font-extrabold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <span>🔔 Activar Alerta (Push Sonora + Email)</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- Columna 2: Lista de Alertas Activas del Usuario -->
+      <div class="lg:col-span-7 flex flex-col justify-between space-y-3">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+          <div class="flex items-center gap-2">
+            <h4 class="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+              <span>📋</span> Tus Alertas Activas en Monitoreo
+            </h4>
+            <span id="alertCountBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-cyan-600/10 text-cyan-700 dark:text-cyan-400 border border-cyan-500/20">
+              0 activas
+            </span>
+          </div>
+
+          <button 
+            onclick="sincronizarAlertasUI()" 
+            class="text-[11px] font-bold text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 cursor-pointer"
+            title="Recargar alertas desde la base de datos"
+          >
+            <span>🔄 Sincronizar</span>
+          </button>
+        </div>
+
+        <!-- Contenedor Dinámico de Lista de Alertas -->
+        <div id="alertsListContainer" class="space-y-2.5 min-h-[220px] max-h-[360px] overflow-y-auto pr-1">
+          <div class="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 bg-slate-50/50 dark:bg-slate-950/40">
+            Cargando tus alertas activas...
+          </div>
+        </div>
+
+        <!-- Pie de Información y Transparencia -->
+        <div class="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <span class="flex items-center gap-1">
+            <span>🛡️</span> Datos guardados en Google Sheets (hoja <code>alertas</code>) y sincronizados con tu navegador.
+          </span>
+          <span class="font-mono text-[10px]">Sin spam • Desuscripción con 1 clic</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm dark:shadow-xl transition-colors duration-200">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+      <div>
+        <h3 class="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+          📈 EVOLUCIÓN HISTÓRICA DEL RÍO
+        </h3>
+        <div class="flex items-center gap-4 mt-1">
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            Registros horarios con cotas de alerta y evacuación
+          </p>
+          <!-- Selectores de Puerto a graficar -->
+          <div class="flex items-center gap-3 text-xs font-bold pl-3 border-l border-slate-200 dark:border-slate-800">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer text-cyan-700 dark:text-cyan-400 hover:opacity-80">
+              <input type="checkbox" id="chartToggleLocal" checked onchange="filtrarGrafico(currentRangeFilter)" class="rounded text-cyan-600 focus:ring-cyan-500 cursor-pointer">
+              <span class="w-2.5 h-2.5 rounded-full bg-cyan-600 inline-block"></span>
+              Puerto Local
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer text-emerald-700 dark:text-emerald-400 hover:opacity-80">
+              <input type="checkbox" id="chartToggleBoca" checked onchange="filtrarGrafico(currentRangeFilter)" class="rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></span>
+              Puerto Boca
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Selector de Rangos Solicitados -->
+      <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs overflow-x-auto">
+        <button 
+          onclick="filtrarGrafico('24h')" 
+          id="btn-range-24h"
+          class="chart-range-btn px-3 py-1.5 rounded-lg font-semibold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+        >
+          24 hs
+        </button>
+
+        <button 
+          onclick="filtrarGrafico('48h')" 
+          id="btn-range-48h"
+          class="chart-range-btn px-3 py-1.5 rounded-lg font-semibold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+        >
+          48 hs
+        </button>
+
+        <button 
+          onclick="filtrarGrafico('3d')" 
+          id="btn-range-3d"
+          class="chart-range-btn active px-3.5 py-1.5 rounded-lg font-bold transition-all text-white bg-cyan-600 shadow"
+        >
+          3 Días
+        </button>
+
+        <button 
+          onclick="filtrarGrafico('1w')" 
+          id="btn-range-1w"
+          class="chart-range-btn px-3 py-1.5 rounded-lg font-semibold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+        >
+          1 Semana
+        </button>
+
+        <button 
+          onclick="filtrarGrafico('1m')" 
+          id="btn-range-1m"
+          class="chart-range-btn px-3 py-1.5 rounded-lg font-semibold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+        >
+          Último Mes
+        </button>
+
+        <button 
+          onclick="filtrarGrafico('all')" 
+          id="btn-range-all"
+          class="chart-range-btn px-3 py-1.5 rounded-lg font-semibold transition-all text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+        >
+          Histórico Completo
+        </button>
+      </div>
+    </div>
+
+    <!-- Canvas para Chart.js -->
+    <div class="h-80 w-full relative">
+      <canvas id="riverChartCanvas"></canvas>
+    </div>
+  </div>
+
+  <!-- SECCIÓN INFORMACIÓN (Desde la hoja INFORMACIONES) -->
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm dark:shadow-xl space-y-4 transition-colors duration-200">
+    <div class="border-b border-slate-200 dark:border-slate-800 pb-3 flex items-center justify-between">
+      <div>
+        <h3 class="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+          ℹ️ INFORMACIÓN Y COMUNICADOS
+        </h3>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          Avisos, novedades y asistencia ciudadana ante emergencias del río
+        </p>
+      </div>
+      <span class="px-2.5 py-1 rounded-md bg-cyan-600/10 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-500/20 text-xs font-bold font-mono">
+        Servicios e Información
+      </span>
+    </div>
+
+    <!-- Grid de Tarjetas de Información Dinámicas -->
+    <div id="informacionContentBox" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs animate-pulse col-span-2">
+        Cargando novedades e informaciones...
+      </div>
+    </div>
+  </div>
+
+  <!-- SECCIÓN NOTICIAS DEL RÍO, CRECIDAS Y ASISTENCIA -->
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm transition-colors duration-200 space-y-3.5">
+    
+    <div class="border-b border-slate-200 dark:border-slate-800 pb-3 flex flex-col md:flex-row md:items-center justify-between gap-2">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            📰 NOTICIAS LOCALES DE LA CUENCA
+          </h3>
+          <span class="px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 text-[10px] font-bold font-mono flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-pulse"></span>
+            Últimas 72 hs (máx. 3 días)
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+          Informes periodísticos de actualidad (máximo 3 días de publicación) sobre el Río Gualeguaychú, cotas y asistencia.
+        </p>
+      </div>
+
+      <!-- Fuentes acreditadas -->
+      <div class="flex items-center gap-1 flex-wrap text-[9px] font-medium text-slate-500 dark:text-slate-400">
+        <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">Máxima Online</span>
+        <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">R2820</span>
+        <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">El Día Online</span>
+        <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">Ahora ElDía</span>
+        <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">El Argentino</span>
+      </div>
+    </div>
+
+    <!-- Barra de Filtros Temáticos + Búsqueda -->
+    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-slate-50 dark:bg-slate-950 p-2 rounded-xl border border-slate-200 dark:border-slate-800/80">
+      
+      <!-- Chips de Filtro por Categoría -->
+      <div class="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 text-xs">
+        <button 
+          onclick="setNewsCategory('all')" 
+          id="btn-news-cat-all"
+          class="news-cat-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-cyan-600 text-white shadow-xs"
+        >
+          Todas
+        </button>
+        <button 
+          onclick="setNewsCategory('rio')" 
+          id="btn-news-cat-rio"
+          class="news-cat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+        >
+          🌊 Río & Cota
+        </button>
+        <button 
+          onclick="setNewsCategory('inundaciones')" 
+          id="btn-news-cat-inundaciones"
+          class="news-cat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+        >
+          🚨 Inundación
+        </button>
+        <button 
+          onclick="setNewsCategory('solidaridad')" 
+          id="btn-news-cat-solidaridad"
+          class="news-cat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+        >
+          🤝 Ayuda
+        </button>
+        <button 
+          onclick="setNewsCategory('defensa')" 
+          id="btn-news-cat-defensa"
+          class="news-cat-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+        >
+          🛡️ Defensa Civil
+        </button>
+      </div>
+
+      <!-- Búsqueda en Vivo -->
+      <div class="relative min-w-[200px]">
+        <input 
+          type="text" 
+          id="newsSearchInput"
+          oninput="filtrarNoticiasUI()"
+          placeholder="🔍 Buscar noticias..."
+          class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs rounded-lg px-2.5 py-1.5 outline-none focus:border-cyan-500 transition-colors shadow-2xs"
+        />
+      </div>
+
+    </div>
+
+    <!-- Contenedor de Tarjetas de Noticias -->
+    <div id="noticiasContentBox" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div class="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs animate-pulse col-span-3 text-center">
+        Cargando noticias de hoy sobre el Río Gualeguaychú...
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<!-- MODAL DE LECTURA DE NOTICIA EN PAGINA (Sin salir del sitio) -->
+<div 
+  id="modalNoticia" 
+  class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm hidden opacity-0 transition-opacity duration-200"
+  onclick="if(event.target === this) cerrarModalNoticia()"
+>
+  <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative space-y-5 text-slate-900 dark:text-slate-100 max-h-[90vh] overflow-y-auto">
+    
+    <!-- Header del Modal -->
+    <div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span id="modalNewsSource" class="px-3 py-1 rounded-lg bg-cyan-600/10 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 font-extrabold text-xs border border-cyan-500/30">
+          Medio Local
+        </span>
+        <span id="modalNewsTag" class="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold text-xs border border-amber-500/30">
+          Gualeguaychú
+        </span>
+        <span id="modalNewsDate" class="text-xs font-mono font-medium text-slate-500 dark:text-slate-400">
+          Hoy
+        </span>
+      </div>
+
+      <button 
+        onclick="cerrarModalNoticia()"
+        class="text-slate-400 hover:text-slate-900 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-lg font-bold"
+        title="Cerrar modal"
+      >
+        ✕
+      </button>
+    </div>
+
+    <!-- Título de la Noticia -->
+    <h3 id="modalNewsTitle" class="text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-snug">
+      Título de la noticia
+    </h3>
+
+    <!-- Cuerpo de la Noticia -->
+    <div id="modalNewsBody" class="text-xs sm:text-sm text-slate-700 dark:text-slate-300 space-y-3 leading-relaxed">
+      <p>Cargando contenido de la noticia...</p>
+    </div>
+
+    <!-- Pie y Acciones -->
+    <div class="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <span class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+        ℹ️ Cobertura directa de medios locales de Gualeguaychú
+      </span>
+
+      <div class="flex items-center gap-2">
+        <a 
+          id="modalNewsLink" 
+          href="#" 
+          target="_blank" 
+          rel="noopener noreferrer"
+          class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-xs transition-all shadow-sm"
+        >
+          🌐 Ver en la web original del medio ↗
+        </a>
+        <button 
+          onclick="cerrarModalNoticia()"
+          class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition-colors"
+        >
+          Cerrar
+        </button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- MODAL DE INSTRUCCIONES DE INSTALACIÓN PWA (Especial para iPhone / Safari y navegadores) -->
+<div 
+  id="modalInstallPwaGuide" 
+  class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm hidden opacity-0 transition-opacity duration-200"
+  onclick="if(event.target === this) cerrarModalInstallPwa()"
+>
+  <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative space-y-4 text-slate-900 dark:text-slate-100">
+    <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+      <div class="flex items-center gap-2">
+        <span class="text-2xl">📲</span>
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900 dark:text-white leading-tight">Instalar Aplicación</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Guía rápida de instalación</p>
+        </div>
+      </div>
+      <button onclick="cerrarModalInstallPwa()" class="text-slate-400 hover:text-slate-900 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-lg font-bold">
+        ✕
+      </button>
+    </div>
+
+    <div class="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+      <!-- Caso iOS Safari -->
+      <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+        <span class="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+          <span>🍏</span> En iPhone / iPad (Safari):
+        </span>
+        <ol class="list-decimal list-inside space-y-1 pl-1 text-[11px]">
+          <li>Toca el botón <strong>Compartir</strong> <span class="px-1 py-0.5 bg-slate-200 dark:bg-slate-800 rounded font-bold">⎋</span> en la barra inferior de Safari.</li>
+          <li>Desliza hacia abajo y selecciona <strong>"Agregar a inicio"</strong> <span class="px-1 py-0.5 bg-slate-200 dark:bg-slate-800 rounded font-bold">➕</span>.</li>
+          <li>Toca <strong>"Agregar"</strong> en la esquina superior derecha.</li>
+        </ol>
+      </div>
+
+      <!-- Caso Android / Chrome / Edge / PC -->
+      <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+        <span class="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+          <span>🤖</span> En Android / Chrome / Edge / PC / Mac:
+        </span>
+        <p class="text-[11px]">
+          Abre el menú de 3 puntos <strong class="font-mono">⋮</strong> de tu navegador y elige <strong>"Instalar aplicación"</strong> o presiona el ícono de descarga en la barra de direcciones.
+        </p>
+      </div>
+    </div>
+
+    <div class="pt-2">
+      <button onclick="cerrarModalInstallPwa()" class="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs transition-all cursor-pointer">
+        Entendido
+      </button>
+    </div>
+  </div>
+</div>
+

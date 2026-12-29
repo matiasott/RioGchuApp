@@ -1,0 +1,158 @@
+{
+  "s1": {
+    "data": {
+      "success": true,
+      "sensor": "s1",
+      "updatedAt": "2026-12-29T02:46:32.853Z",
+      "passes": [
+        {
+          "id": 5179030,
+          "sensor": "s1",
+          "dateIso": "2026-12-14",
+          "label": "14/12/2026",
+          "spacecraft": "S1C",
+          "tileId": "T21HUD"
+        },
+        {
+          "id": 5172904,
+          "sensor": "s1",
+          "dateIso": "2026-12-13",
+          "label": "13/12/2026",
+          "spacecraft": "S1D",
+          "tileId": "T21HUD"
+        },
+        {
+          "id": 5139742,
+          "sensor": "s1",
+          "dateIso": "2026-12-08",
+          "label": "08/12/2026",
+          "spacecraft": "S1D",
+          "tileId": "T21HUD"
+        },
+        {
+          "id": 5132425,
+          "sensor": "s1",
+          "dateIso": "2026-12-07",
+          "label": "07/12/2026",
+          "spacecraft": "S1C",
+          "tileId": "T21HUD"
+        },
+        {
+          "id": 5099100,
+          "sensor": "s1",
+          "dateIso": "2026-12-02",
+          "label": "02/12/2026",
+          "spacecraft": "S1C",
+          "tileId": "T21HUD"
+        },
+        {
+          "id": 5092700,
+          "sensor": "s1",
+          "dateIso": "2026-12-01",
+          "label": "01/12/2026",
+          "spacecraft": "S1D",
+          "tileId": "T21HUD"
+        },
+        {
+          "id": 5061580,
+          "sensor": "s1",
+          "dateIso": "2026-11-26",
+          "label": "26/11/2026",
+          "spacecraft": "S1D",
+          "tileId": "T21HUD"
+        },
+        {
+          "id": 5055060,
+          "sensor": "s1",
+          "dateIso": "2026-11-25",
+          "label": "25/11/2026",
+          "spacecraft": "S1C",
+          "tileId": "T21HUD"
+        }
+      ]
+    },
+    "expiresAt": 1798533991727
+  },
+  "hls": {
+    "data": {
+      "success": true,
+      "sensor": "hls",
+      "updatedAt": "2026-12-29T02:46:34.939Z",
+      "passes": [
+        {
+          "id": 14330686,
+          "sensor": "hls",
+          "dateIso": "2026-12-13",
+          "label": "13/12/2026",
+          "spacecraft": "Sentinel-2C",
+          "tileId": "T21HUD",
+          "cloudPct": 97
+        },
+        {
+          "id": 14322388,
+          "sensor": "hls",
+          "dateIso": "2026-12-12",
+          "label": "12/12/2026",
+          "spacecraft": "Landsat-9",
+          "tileId": "T21HUD",
+          "cloudPct": 1
+        },
+        {
+          "id": 14264066,
+          "sensor": "hls",
+          "dateIso": "2026-12-05",
+          "label": "05/12/2026",
+          "spacecraft": "Sentinel-2A",
+          "tileId": "T21HUD",
+          "cloudPct": 91
+        },
+        {
+          "id": 14254943,
+          "sensor": "hls",
+          "dateIso": "2026-12-04",
+          "label": "04/12/2026",
+          "spacecraft": "Landsat-8",
+          "tileId": "T21HUD",
+          "cloudPct": 0
+        },
+        {
+          "id": 14246243,
+          "sensor": "hls",
+          "dateIso": "2026-12-03",
+          "label": "03/12/2026",
+          "spacecraft": "Landsat-9",
+          "tileId": "T21HUD",
+          "cloudPct": 0
+        },
+        {
+          "id": 14200294,
+          "sensor": "hls",
+          "dateIso": "2026-11-28",
+          "label": "28/11/2026",
+          "spacecraft": "Sentinel-2B",
+          "tileId": "T21HUD",
+          "cloudPct": 0
+        },
+        {
+          "id": 14182002,
+          "sensor": "hls",
+          "dateIso": "2026-11-26",
+          "label": "26/11/2026",
+          "spacecraft": "Landsat-9",
+          "tileId": "T21HUD",
+          "cloudPct": 11
+        },
+        {
+          "id": 14172950,
+          "sensor": "hls",
+          "dateIso": "2026-11-25",
+          "label": "25/11/2026",
+          "spacecraft": "Landsat-8",
+          "tileId": "T21HUD",
+          "cloudPct": 0
+        }
+      ]
+    },
+    "expiresAt": 1798533994266
+  }
+}

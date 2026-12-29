@@ -1,0 +1,1784 @@
+<!-- main.html -->
+<script>
+  let riverChartInstance = null;
+  let cachedReadings = [];
+  let cachedDetalles = [];
+  let cachedInformaciones = [];
+  let cachedNoticias = [];
+  let currentNewsCategory = 'all';
+  let currentRangeFilter = '3d'; // 3 Días por defecto
+  
+  let activeCarouselList = [];
+  let activeCarouselIndex = 0;
+  let currentTheme = localStorage.getItem('theme_preference') || 'system';
+  var deferredPWAInstallPrompt = null;
+
+  const CACHE_KEY_APP_DATA = 'ggy_app_full_data_v2';
+  const CACHE_KEY_NEWS = 'ggy_news_data_v2';
+
+  function actualizarBotonPWAInstall() {
+    try {
+      if (typeof actualizarBannerPWA === 'function') {
+        actualizarBannerPWA();
+      }
+    } catch (e) {
+      console.warn("actualizarBannerPWA err:", e);
+    }
+  }
+
+  function initAppOnLoad() {
+    try { applyAppTheme(); } catch (e) { console.warn("Theme init err:", e); }
+    try { initChart(); } catch (e) { console.warn("Chart init err:", e); }
+    try { actualizarBotonPWAInstall(); } catch (e) { console.warn("PWA btn err:", e); }
+    
+    // 1. Renderizar de inmediato lo que se guardó anteriormente en el dispositivo (0 ms)
+    try { cargarDatosDesdeCache(); } catch (e) { console.warn("Cache load err:", e); }
+
+    // 2. Traer datos frescos del servidor en segundo plano
+    try { cargarDatosApp(); } catch (e) { console.warn("App data err:", e); }
+    try { cargarNoticias(); } catch (e) { console.warn("News err:", e); }
+
+    // 3. Monitoreo periódico automático cada 3 minutos
+    setInterval(() => {
+      try { cargarDatosApp(); } catch (e) {}
+    }, 3 * 60 * 1000);
+  }
+
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', initAppOnLoad);
+  } else {
+    initAppOnLoad();
+  }
+
+  function cargarDatosDesdeCache() {
+    try {
+      const rawApp = localStorage.getItem(CACHE_KEY_APP_DATA);
+      if (rawApp) {
+        const parsedApp = JSON.parse(rawApp);
+        if (parsedApp && parsedApp.success) {
+          onAppDatosCargados(parsedApp, true);
+        }
+      }
+
+      const rawNews = localStorage.getItem(CACHE_KEY_NEWS);
+      if (rawNews) {
+        const parsedNews = JSON.parse(rawNews);
+        if (parsedNews) {
+          onNoticiasCargadas(parsedNews, true);
+        }
+      }
+    } catch (e) {
+      console.warn('Error al recuperar caché local:', e);
+    }
+  }
+
+  function updateSyncBadge(status) {
+    const badge = document.getElementById('syncStatusBadge');
+    if (!badge) return;
+    if (status === 'syncing') {
+      badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold font-mono transition-all bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 flex items-center gap-1';
+      badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping"></span> Actualizando...';
+    } else {
+      badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold font-mono transition-all bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 flex items-center gap-1';
+      badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Al día';
+    }
+  }
+
+  function setAppTheme(mode) {
+    currentTheme = mode;
+    localStorage.setItem('theme_preference', mode);
+    applyAppTheme();
+  }
+
+  function applyAppTheme() {
+    let isDark = false;
+    if (currentTheme === 'system') {
+      isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    } else {
+      isDark = (currentTheme === 'dark');
+    }
+
+    if (isDark) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+
+    // Actualizar botones del selector de tema en la barra superior
+    const btnLight = document.getElementById('theme-btn-light');
+    const btnDark = document.getElementById('theme-btn-dark');
+    const btnSystem = document.getElementById('theme-btn-system');
+
+    [btnLight, btnDark, btnSystem].forEach(b => {
+      if (!b) return;
+      b.classList.remove('bg-white', 'dark:bg-slate-800', 'text-cyan-700', 'dark:text-cyan-400', 'shadow-sm', 'font-bold');
+      b.classList.add('text-slate-600', 'dark:text-slate-400', 'font-medium');
+    });
+
+    const activeBtn = currentTheme === 'light' ? btnLight : currentTheme === 'dark' ? btnDark : btnSystem;
+    if (activeBtn) {
+      activeBtn.classList.remove('text-slate-600', 'dark:text-slate-400', 'font-medium');
+      activeBtn.classList.add('bg-white', 'dark:bg-slate-800', 'text-cyan-700', 'dark:text-cyan-400', 'shadow-sm', 'font-bold');
+    }
+
+    updateChartTheme(isDark);
+  }
+
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+    if (currentTheme === 'system') {
+      applyAppTheme();
+    }
+  });
+
+  function cargarDatosApp() {
+    updateSyncBadge('syncing');
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(res => {
+          if (res && res.success) {
+            try { localStorage.setItem(CACHE_KEY_APP_DATA, JSON.stringify(res)); } catch(e){}
+          }
+          onAppDatosCargados(res, false);
+          updateSyncBadge('ok');
+        })
+        .withFailureHandler(err => {
+          onDatosError(err);
+          updateSyncBadge('ok');
+        })
+        .getAppFullData();
+    } else {
+      // Entorno local / Preview: Consultar scraper de respaldo
+      fetch('/api/scrape-river')
+        .then(res => res.json())
+        .then(data => {
+          let riverData = [];
+          if (data && data.success && Array.isArray(data.riverData) && data.riverData.length > 0) {
+            riverData = data.riverData;
+          } else if (data && data.success && (data.height || data.heightLocal)) {
+            const now = new Date();
+            const dateStr = String(now.getDate()).padStart(2,'0') + '/' + String(now.getMonth()+1).padStart(2,'0') + '/' + now.getFullYear();
+            const hourStr = String(now.getHours()).padStart(2,'0') + ':00';
+            riverData = [{
+              fecha: dateStr,
+              hora: data.local?.hora || hourStr,
+              altura: data.heightLocal || data.height || 2.05,
+              alturaBoca: data.heightBoca || 1.92,
+              tendencia: data.local?.tendencia || 'Baja',
+              flecha: data.local?.flecha || '⬇',
+              diffLocal: data.local?.diff || -0.01,
+              tendenciaBoca: data.boca?.tendencia || 'Baja',
+              flechaBoca: data.boca?.flecha || '⬇',
+              diffBoca: data.boca?.diff || -0.04,
+              estado: (data.heightLocal || data.height || 2.05) >= 3.5 ? 'evacuacion' : (data.heightLocal || data.height || 2.05) >= 3.1 ? 'alerta' : 'normal'
+            }];
+          }
+          const fullRes = { success: true, riverData: riverData, detallesData: [], informacionesData: [] };
+          try { localStorage.setItem(CACHE_KEY_APP_DATA, JSON.stringify(fullRes)); } catch(e){}
+          onAppDatosCargados(fullRes, false);
+          updateSyncBadge('ok');
+        })
+        .catch(() => {
+          updateSyncBadge('ok');
+        });
+    }
+  }
+
+  function onAppDatosCargados(res) {
+    if (res && (res.success || (Array.isArray(res.riverData) && res.riverData.length > 0))) {
+      cachedReadings = res.riverData || [];
+      cachedDetalles = res.detallesData || [];
+      cachedInformaciones = res.informacionesData || [];
+
+      if (cachedReadings.length > 0) {
+        const ultimo = cachedReadings[cachedReadings.length - 1];
+        const penultimo = cachedReadings.length > 1 ? cachedReadings[cachedReadings.length - 2] : null;
+        actualizarCardsPrincipales(ultimo, penultimo);
+        renderDetallesParaAlturaActual(ultimo.altura);
+      } else {
+        renderDetallesParaAlturaActual(0);
+      }
+
+      renderInformaciones(cachedInformaciones);
+      filtrarGrafico(currentRangeFilter);
+    }
+  }
+
+  function onDatosError(err) {
+    console.error("Error al obtener datos de Apps Script:", err);
+  }
+
+  // Redondear o formatear la hora (ej: 18:00 -> 18hs.)
+  function formatHoraPuntual(horaRaw) {
+    if (!horaRaw) return '18hs.';
+    const str = String(horaRaw).trim();
+    if (str.toLowerCase().includes('hs')) return str;
+    const partes = str.split(':');
+    if (partes.length >= 1) {
+      const hNum = parseInt(partes[0].trim(), 10);
+      if (!isNaN(hNum)) {
+        return hNum + 'hs.';
+      }
+    }
+    return str + 'hs.';
+  }
+
+  function actualizarCardsPrincipales(ultimo, penultimo) {
+    if (!ultimo) return;
+
+    // --- 1. PUERTO LOCAL ---
+    const alturaLocal = parseFloat(ultimo.altura);
+    const mainEl = document.getElementById('mainHeightVal');
+    if (mainEl && !isNaN(alturaLocal)) {
+      mainEl.textContent = alturaLocal.toFixed(2);
+    }
+    
+    const horaFormateada = formatHoraPuntual(ultimo.hora);
+    const lastTimeEl = document.getElementById('lastTimeRecord');
+    if (lastTimeEl) {
+      lastTimeEl.textContent = horaFormateada;
+    }
+
+    // Variación con respecto a la hora anterior (Puerto Local)
+    let diffLocal = 0;
+    if (penultimo && penultimo.altura !== undefined && penultimo.altura !== null && !isNaN(parseFloat(penultimo.altura))) {
+      diffLocal = Math.round((alturaLocal - parseFloat(penultimo.altura)) * 100) / 100;
+    } else if (ultimo.diffLocal !== undefined && ultimo.diffLocal !== null) {
+      diffLocal = ultimo.diffLocal;
+    }
+
+    const localArrow = document.getElementById('localArrowIcon');
+    const localTrendLabel = document.getElementById('localTrendLabel');
+    const localDiffVal = document.getElementById('localDiffVal');
+    const localTrendBadge = document.getElementById('localTrendBadge');
+
+    if (diffLocal > 0.005) {
+      if (localArrow) {
+        localArrow.textContent = '⬆';
+        localArrow.className = 'text-2xl font-black text-amber-500 dark:text-amber-400 transition-transform inline-block';
+        localArrow.title = `Río subiendo (+${diffLocal.toFixed(2)}m respecto a la hora anterior)`;
+      }
+      if (localTrendLabel) localTrendLabel.textContent = 'Sube';
+      if (localDiffVal) localDiffVal.textContent = `(+${diffLocal.toFixed(2)}m)`;
+      if (localTrendBadge) {
+        localTrendBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 flex items-center gap-1';
+      }
+    } else if (diffLocal < -0.005) {
+      if (localArrow) {
+        localArrow.textContent = '⬇';
+        localArrow.className = 'text-2xl font-black text-rose-600 dark:text-rose-400 transition-transform inline-block';
+        localArrow.title = `Río bajando (${diffLocal.toFixed(2)}m respecto a la hora anterior)`;
+      }
+      if (localTrendLabel) localTrendLabel.textContent = 'Baja';
+      if (localDiffVal) localDiffVal.textContent = `(${diffLocal.toFixed(2)}m)`;
+      if (localTrendBadge) {
+        localTrendBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 flex items-center gap-1';
+      }
+    } else {
+      if (localArrow) {
+        localArrow.textContent = '➡';
+        localArrow.className = 'text-2xl font-black text-slate-500 dark:text-slate-400 transition-transform inline-block';
+        localArrow.title = 'Río estacionario respecto a la hora anterior';
+      }
+      if (localTrendLabel) localTrendLabel.textContent = 'Estacionario';
+      if (localDiffVal) localDiffVal.textContent = '(0.00m)';
+      if (localTrendBadge) {
+        localTrendBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20 flex items-center gap-1';
+      }
+    }
+
+    // --- 2. PUERTO BOCA (4ta columna en base de datos) ---
+    const bocaHeightVal = document.getElementById('bocaHeightVal');
+    const bocaLastTimeRecord = document.getElementById('bocaLastTimeRecord');
+    const bocaArrow = document.getElementById('bocaArrowIcon');
+    const bocaTrendLabel = document.getElementById('bocaTrendLabel');
+    const bocaDiffVal = document.getElementById('bocaDiffVal');
+    const bocaTrendBadge = document.getElementById('bocaTrendBadge');
+
+    const rawBoca = ultimo.alturaBoca;
+    const alturaBoca = (rawBoca !== null && rawBoca !== undefined && !isNaN(parseFloat(rawBoca))) ? parseFloat(rawBoca) : null;
+
+    if (bocaHeightVal) {
+      bocaHeightVal.textContent = alturaBoca !== null ? alturaBoca.toFixed(2) : '--.--';
+    }
+    if (bocaLastTimeRecord) {
+      bocaLastTimeRecord.textContent = horaFormateada;
+    }
+
+    let diffBoca = 0;
+    if (alturaBoca !== null) {
+      if (penultimo && penultimo.alturaBoca !== null && penultimo.alturaBoca !== undefined && !isNaN(parseFloat(penultimo.alturaBoca))) {
+        diffBoca = Math.round((alturaBoca - parseFloat(penultimo.alturaBoca)) * 100) / 100;
+      } else if (ultimo.diffBoca !== undefined && ultimo.diffBoca !== null) {
+        diffBoca = ultimo.diffBoca;
+      }
+
+      if (diffBoca > 0.005) {
+        if (bocaArrow) {
+          bocaArrow.textContent = '⬆';
+          bocaArrow.className = 'text-2xl font-black text-amber-500 dark:text-amber-400 transition-transform inline-block';
+          bocaArrow.title = `Río subiendo (+${diffBoca.toFixed(2)}m respecto a la hora anterior)`;
+        }
+        if (bocaTrendLabel) bocaTrendLabel.textContent = 'Sube';
+        if (bocaDiffVal) bocaDiffVal.textContent = `(+${diffBoca.toFixed(2)}m)`;
+        if (bocaTrendBadge) {
+          bocaTrendBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 flex items-center gap-1';
+        }
+      } else if (diffBoca < -0.005) {
+        if (bocaArrow) {
+          bocaArrow.textContent = '⬇';
+          bocaArrow.className = 'text-2xl font-black text-rose-600 dark:text-rose-400 transition-transform inline-block';
+          bocaArrow.title = `Río bajando (${diffBoca.toFixed(2)}m respecto a la hora anterior)`;
+        }
+        if (bocaTrendLabel) bocaTrendLabel.textContent = 'Baja';
+        if (bocaDiffVal) bocaDiffVal.textContent = `(${diffBoca.toFixed(2)}m)`;
+        if (bocaTrendBadge) {
+          bocaTrendBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 flex items-center gap-1';
+        }
+      } else {
+        if (bocaArrow) {
+          bocaArrow.textContent = '➡';
+          bocaArrow.className = 'text-2xl font-black text-slate-500 dark:text-slate-400 transition-transform inline-block';
+          bocaArrow.title = 'Río estacionario respecto a la hora anterior';
+        }
+        if (bocaTrendLabel) bocaTrendLabel.textContent = 'Estacionario';
+        if (bocaDiffVal) bocaDiffVal.textContent = '(0.00m)';
+        if (bocaTrendBadge) {
+          bocaTrendBadge.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20 flex items-center gap-1';
+        }
+      }
+    }
+
+    // Comprobación en tiempo real de las alertas configuradas por el usuario
+    if (typeof verificarAlertasEnTiempoReal === 'function') {
+      const altLocalNum = !isNaN(alturaLocal) ? alturaLocal : null;
+      const altBocaNum = typeof alturaBoca === 'number' && !isNaN(alturaBoca) ? alturaBoca : null;
+      verificarAlertasEnTiempoReal(altLocalNum, altBocaNum);
+    }
+  }
+
+  function renderDetallesParaAlturaActual(alturaActual) {
+    const box = document.getElementById('detallesActualesBox');
+    if (!box) return;
+
+    if (!cachedDetalles || cachedDetalles.length === 0) {
+      box.innerHTML = `
+        <div class="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs">
+          No hay observaciones registradas en la base de datos para este nivel.
+        </div>`;
+      return;
+    }
+
+    // Buscar la cota correspondiente igual o inferior a la lectura actual del río
+    const masCercano = cachedDetalles.reduce((prev, curr) => {
+      return (curr.altura <= alturaActual && curr.altura > (prev ? prev.altura : -1)) ? curr : prev;
+    }, null) || cachedDetalles[0];
+
+    const comentariosArray = masCercano.comentario
+      ? masCercano.comentario.split(',').map(s => s.trim()).filter(Boolean)
+      : ['Sin observaciones registradas'];
+
+    // Determinar las fotos a mostrar en el carrusel para esta cota desde Drive
+    activeCarouselList = [];
+    activeCarouselIndex = 0;
+
+    if (masCercano.fotos && masCercano.fotos.length > 0) {
+      activeCarouselList = masCercano.fotos;
+    } else if (masCercano.imagenes && typeof masCercano.imagenes === 'string' && masCercano.imagenes.includes('folders/')) {
+      const parts = masCercano.imagenes.split('folders/')[1];
+      if (parts) {
+        const folderId = parts.split('?')[0].split('/')[0];
+        if (folderId && folderId.trim()) {
+          activeCarouselList = [
+            { url: "https://lh3.googleusercontent.com/d/" + folderId.trim() }
+          ];
+        }
+      }
+    }
+
+    const tieneFotos = activeCarouselList.length > 0;
+    const firstImg = tieneFotos ? activeCarouselList[0] : null;
+
+    let html = `
+      <div class="p-4 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-4 transition-colors duration-200 shadow-sm">
+        
+        <div class="flex items-center justify-between text-xs flex-wrap gap-2">
+          <span class="text-slate-900 dark:text-slate-200 font-bold">Afecciones para Cota ${masCercano.altura.toFixed(2)}m:</span>
+          <span class="px-2.5 py-0.5 bg-cyan-600/10 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30 rounded-md font-mono font-bold text-xs">
+            Cota ${masCercano.altura.toFixed(2)}m
+          </span>
+        </div>
+
+        <!-- Tags de observaciones de la cota -->
+        <div class="flex flex-wrap gap-2">
+          ${comentariosArray.map(c => `
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 text-xs font-medium shadow-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-500 dark:bg-amber-400"></span>
+              ${c}
+            </span>
+          `).join('')}
+        </div>
+
+        ${tieneFotos ? `
+          <!-- Carrusel Fotográfico -->
+          <div class="pt-2 border-t border-slate-200 dark:border-slate-800/80 space-y-3">
+            <div class="flex items-center justify-end text-xs">
+              <span id="carouselCounter" class="text-[10px] font-mono text-cyan-700 dark:text-cyan-300 bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 shadow-sm">
+                1 / ${activeCarouselList.length}
+              </span>
+            </div>
+
+            <div class="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 h-64 sm:h-80 group shadow-inner flex items-center justify-center p-1">
+              <img 
+                id="carouselImage"
+                src="${firstImg.url}" 
+                alt="Registro de Cota" 
+                class="w-full h-full object-contain transition-all duration-300 rounded-xl"
+              />
+
+              <!-- Botones Carrusel si hay múltiples fotos -->
+              ${activeCarouselList.length > 1 ? `
+                <button 
+                  onclick="moverCarrusel(-1)"
+                  class="absolute left-2 top-1/2 -translate-y-1/2 bg-white/90 dark:bg-slate-950/80 hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-800 dark:text-white p-2.5 rounded-full border border-slate-200 dark:border-slate-700 shadow backdrop-blur transition-all"
+                  title="Foto Anterior"
+                >
+                  ❮
+                </button>
+
+                <button 
+                  onclick="moverCarrusel(1)"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 bg-white/90 dark:bg-slate-950/80 hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-800 dark:text-white p-2.5 rounded-full border border-slate-200 dark:border-slate-700 shadow backdrop-blur transition-all"
+                  title="Siguiente Foto"
+                >
+                  ❯
+                </button>
+              ` : ''}
+            </div>
+
+            <!-- Nota Explicativa -->
+            <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2 leading-relaxed">
+              <span class="text-sm flex-shrink-0">📌</span>
+              <span>
+                <strong>Nota:</strong> Las imágenes corresponden a un registro histórico de esta cota y no reflejan la situación actual en tiempo real.
+              </span>
+            </div>
+
+          </div>
+        ` : ''}
+
+      </div>
+    `;
+
+    box.innerHTML = html;
+  }
+
+  function moverCarrusel(dir) {
+    if (!activeCarouselList || activeCarouselList.length === 0) return;
+    activeCarouselIndex = (activeCarouselIndex + dir + activeCarouselList.length) % activeCarouselList.length;
+    const imgEl = document.getElementById('carouselImage');
+    const countEl = document.getElementById('carouselCounter');
+
+    const item = activeCarouselList[activeCarouselIndex];
+    if (imgEl && item) {
+      imgEl.src = item.url;
+      if (countEl) {
+        countEl.textContent = (activeCarouselIndex + 1) + ' / ' + activeCarouselList.length;
+      }
+    }
+  }
+
+  // Renderizar la sección INFORMACION omitiendo campos vacíos
+  function renderInformaciones(list) {
+    const container = document.getElementById('informacionContentBox');
+    if (!container) return;
+
+    if (!list || list.length === 0) {
+      container.innerHTML = `
+        <div class="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs col-span-2">
+          No hay comunicados o informaciones publicadas actualmente en la base de datos.
+        </div>`;
+      return;
+    }
+
+    let html = '';
+    list.forEach(item => {
+      // Filtrar sólo campos que tienen contenido no vacío
+      const tieneNovedad = item.novedad && item.novedad.length > 0;
+      const tieneTipo = item.tipo && item.tipo.length > 0;
+      const tieneEntidad = item.entidad && item.entidad.length > 0;
+      const tieneCelular = item.celular && item.celular.length > 0;
+      const tieneMail = item.mail && item.mail.length > 0;
+      const tieneEnlace = item.enlace && item.enlace.length > 0;
+      const tieneMasInfo = item.masInformacion && item.masInformacion.length > 0;
+
+      // URL formateada para enlace si no trae protocolo
+      let enlaceUrl = item.enlace;
+      if (tieneEnlace && !enlaceUrl.startsWith('http://') && !enlaceUrl.startsWith('https://')) {
+        enlaceUrl = 'https://' + enlaceUrl;
+      }
+
+      // Formatear número para WhatsApp (Argentina +549) y llamada directa (tel:)
+      let rawNum = item.celular ? item.celular.replace(/[^0-9]/g, '') : '';
+      let waNum = rawNum;
+      if (waNum.startsWith('0')) waNum = waNum.slice(1);
+
+      if (waNum.startsWith('549')) {
+        // Ya está formateado
+      } else if (waNum.startsWith('54')) {
+        waNum = '549' + waNum.slice(2);
+      } else if (waNum.length >= 8) {
+        waNum = '549' + waNum;
+      }
+
+      const waUrl = 'https://wa.me/' + waNum;
+
+      html += `
+        <div class="p-5 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-4 hover:border-slate-300 dark:hover:border-slate-700 transition-all shadow-sm">
+          
+          <div class="space-y-2">
+            <!-- Header con Tipo y Entidad Responsable si existen -->
+            <div class="flex items-center justify-between gap-2 flex-wrap text-xs">
+              ${tieneTipo ? `
+                <span class="px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/30 font-bold text-[11px] uppercase tracking-wider">
+                  ${item.tipo}
+                </span>
+              ` : ''}
+
+              ${tieneEntidad ? `
+                <span class="text-slate-500 dark:text-slate-400 font-semibold text-xs flex items-center gap-1">
+                  🏢 ${item.entidad}
+                </span>
+              ` : ''}
+            </div>
+
+            <!-- Título / Novedad -->
+            ${tieneNovedad ? `
+              <h4 class="text-base font-extrabold text-slate-900 dark:text-white tracking-tight leading-snug">
+                ${item.novedad}
+              </h4>
+            ` : ''}
+
+            <!-- Más Información si existe -->
+            ${tieneMasInfo ? `
+              <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pt-1">
+                ${item.masInformacion}
+              </p>
+            ` : ''}
+          </div>
+
+          <!-- Botones de Contacto y Enlaces (Mostrar SOLO lo que contenga dato) -->
+          <div class="pt-3 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center gap-2 text-xs">
+            
+            ${tieneCelular ? `
+              <a 
+                href="${waUrl}" 
+                target="_blank" 
+                rel="noopener noreferrer"
+                onclick="window.open('${waUrl}', '_blank', 'noopener,noreferrer'); return false;"
+                title="Abrir chat de WhatsApp con ${item.celular}"
+                class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600/15 dark:bg-emerald-600/20 hover:bg-emerald-600/30 dark:hover:bg-emerald-600/35 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 font-bold text-xs transition-all shadow-sm hover:scale-[1.02] cursor-pointer"
+              >
+                <span class="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse"></span>
+                💬 WhatsApp: ${item.celular} ↗
+              </a>
+
+              <a 
+                href="tel:+${rawNum}" 
+                title="Llamar a ${item.celular}"
+                class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold text-xs transition-colors shadow-sm"
+              >
+                📞 Llamar
+              </a>
+            ` : ''}
+
+            ${tieneMail ? `
+              <a 
+                href="mailto:${item.mail}" 
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600/10 dark:bg-cyan-600/20 hover:bg-cyan-600/20 dark:hover:bg-cyan-600/30 text-cyan-800 dark:text-cyan-300 border border-cyan-500/30 font-bold transition-colors"
+              >
+                ✉️ ${item.mail}
+              </a>
+            ` : ''}
+
+            ${tieneEnlace ? `
+              <a 
+                href="${enlaceUrl}" 
+                target="_blank" 
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold transition-colors shadow-sm"
+              >
+                🌐 ${item.enlace} ↗
+              </a>
+            ` : ''}
+
+          </div>
+
+        </div>
+      `;
+    });
+
+    container.innerHTML = html;
+  }
+
+  /* =========================================================================
+   * FUNCIONES DE NOTICIAS DE MEDIOS LOCALES (Máxima, R2820, ElDía, Ahora, El Argentino)
+   * ========================================================================= */
+  function cargarNoticias() {
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(data => {
+          if (data) {
+            try { localStorage.setItem(CACHE_KEY_NEWS, JSON.stringify(data)); } catch(e){}
+          }
+          onNoticiasCargadas(data, false);
+        })
+        .withFailureHandler(() => {
+          fetchNoticiasLocalAPI();
+        })
+        .getNewsData();
+    } else {
+      fetchNoticiasLocalAPI();
+    }
+  }
+
+  function fetchNoticiasLocalAPI() {
+    fetch('/api/news')
+      .then(res => res.json())
+      .then(data => {
+        if (data) {
+          try { localStorage.setItem(CACHE_KEY_NEWS, JSON.stringify(data)); } catch(e){}
+        }
+        onNoticiasCargadas(data, false);
+      })
+      .catch(() => {
+        if (!cachedNoticias || cachedNoticias.length === 0) {
+          onNoticiasCargadas(null, false);
+        }
+      });
+  }
+
+  function stripAccents(str) {
+    if (!str) return '';
+    let s = String(str).toLowerCase();
+    try {
+      s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    } catch (e) {
+      s = s.replace(/[áàäâ]/g, 'a')
+           .replace(/[éèëê]/g, 'e')
+           .replace(/[íìïî]/g, 'i')
+           .replace(/[óòöô]/g, 'o')
+           .replace(/[úùüû]/g, 'u')
+           .replace(/ñ/g, 'n');
+    }
+    return s;
+  }
+
+  function cleanClientText(str) {
+    if (!str) return '';
+    let clean = String(str)
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/&amp;/gi, '&');
+    clean = clean.replace(/<br\s*\/?>/gi, ' ').replace(/<\/p>/gi, ' ');
+    clean = clean.replace(/<[^>]*>/g, '');
+    clean = clean.replace(/&nbsp;/gi, ' ')
+                 .replace(/&[^;]+;/g, ' ')
+                 .replace(/\s+/g, ' ')
+                 .trim();
+    return clean;
+  }
+
+  function onNoticiasCargadas(data) {
+    let rawItems = [];
+    if (Array.isArray(data)) {
+      rawItems = data;
+    } else if (data && Array.isArray(data.news)) {
+      rawItems = data.news;
+    }
+
+    const now = new Date();
+    // Filtro estricto: máximo 3 días (72 horas) de antigüedad
+    const validItems = (rawItems || []).filter(item => {
+      if (!item) return false;
+      let diffHours = item.hoursAgo;
+      if (diffHours === undefined && item.pubDate) {
+        const itemDate = new Date(item.pubDate);
+        if (!isNaN(itemDate.getTime())) {
+          diffHours = Math.floor((now.getTime() - itemDate.getTime()) / (1000 * 60 * 60));
+        }
+      }
+      return diffHours !== undefined && diffHours >= 0 && diffHours <= 72;
+    });
+
+    // Limpiar y sanitizar cadenas
+    cachedNoticias = validItems.map(item => {
+      let title = cleanClientText(item.title);
+      let desc = cleanClientText(item.description);
+
+      if (!desc || desc.startsWith('http') || desc.length < 15 || desc.includes('href=')) {
+        desc = `Información actualizada de ${item.source || 'medio local'} sobre el Río Gualeguaychú.`;
+      }
+
+      return {
+        ...item,
+        title: title,
+        description: desc
+      };
+    });
+
+    renderNoticiasUI();
+  }
+
+  function setNewsCategory(cat) {
+    currentNewsCategory = cat;
+    document.querySelectorAll('.news-cat-btn').forEach(btn => {
+      btn.classList.remove('bg-cyan-600', 'text-white', 'shadow-xs', 'font-bold');
+      btn.classList.add('text-slate-600', 'dark:text-slate-400', 'font-medium');
+    });
+
+    const activeBtn = document.getElementById(`btn-news-cat-${cat}`);
+    if (activeBtn) {
+      activeBtn.classList.remove('text-slate-600', 'dark:text-slate-400', 'font-medium');
+      activeBtn.classList.add('bg-cyan-600', 'text-white', 'shadow-xs', 'font-bold');
+    }
+
+    renderNoticiasUI();
+  }
+
+  function filtrarNoticiasUI() {
+    renderNoticiasUI();
+  }
+
+  function renderNoticiasUI() {
+    const container = document.getElementById('noticiasContentBox');
+    if (!container) return;
+
+    const rawQuery = (document.getElementById('newsSearchInput')?.value || '').trim();
+    const normQuery = stripAccents(rawQuery);
+
+    let items = (cachedNoticias || []).filter(item => {
+      if (!item) return false;
+
+      // Filtro estricto: máximo 3 días (72 horas)
+      if (item.hoursAgo !== undefined && item.hoursAgo > 72) return false;
+
+      const tagNorm = stripAccents(item.tag);
+      const titleNorm = stripAccents(item.title);
+      const descNorm = stripAccents(item.description);
+      const sourceNorm = stripAccents(item.source);
+
+      // Filtro por Categoría
+      if (currentNewsCategory === 'rio') {
+        if (!tagNorm.includes('rio') && !tagNorm.includes('cota') &&
+            !titleNorm.includes('rio') && !titleNorm.includes('cota') && !titleNorm.includes('puerto') && !titleNorm.includes('cuenca') && !titleNorm.includes('nivel')) return false;
+      } else if (currentNewsCategory === 'inundaciones') {
+        if (!tagNorm.includes('inundac') && !tagNorm.includes('evacua') &&
+            !titleNorm.includes('inundac') && !titleNorm.includes('evacua') && !titleNorm.includes('anegam') && !titleNorm.includes('crecida')) return false;
+      } else if (currentNewsCategory === 'solidaridad') {
+        if (!tagNorm.includes('solidar') && !tagNorm.includes('ayuda') && !tagNorm.includes('donac') &&
+            !titleNorm.includes('solidar') && !titleNorm.includes('ayuda') && !titleNorm.includes('donac') && !descNorm.includes('donac')) return false;
+      } else if (currentNewsCategory === 'defensa') {
+        if (!tagNorm.includes('defensa') && !tagNorm.includes('alerta') &&
+            !titleNorm.includes('defensa') && !titleNorm.includes('alerta') && !titleNorm.includes('comite') && !titleNorm.includes('prefectura')) return false;
+      }
+
+      // Búsqueda en vivo (sin importar acentos)
+      if (normQuery) {
+        const fullTxt = `${titleNorm} ${descNorm} ${sourceNorm} ${tagNorm}`;
+        const words = normQuery.split(/\s+/).filter(Boolean);
+        const matchesAll = words.every(w => fullTxt.includes(w));
+        if (!matchesAll) return false;
+      }
+
+      return true;
+    });
+
+    if (items.length === 0) {
+      container.innerHTML = `
+        <div class="p-6 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-center col-span-3 space-y-1.5">
+          <span class="text-xl">📰</span>
+          <p class="text-xs font-bold text-slate-800 dark:text-slate-200">No se registran noticias publicadas en los últimos 3 días</p>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Sólo se muestran noticias de estricta actualidad (máx. 72 hs) de los portales locales sobre el Río Gualeguaychú.</p>
+        </div>
+      `;
+      return;
+    }
+
+    let html = '';
+    items.forEach(item => {
+      let badgeStyle = 'bg-cyan-500/10 text-cyan-800 dark:text-cyan-300 border-cyan-500/30';
+      if (item.source.includes('Máxima')) {
+        badgeStyle = 'bg-amber-500/10 text-amber-800 dark:text-amber-300 border-amber-500/30';
+      } else if (item.source.includes('R2820')) {
+        badgeStyle = 'bg-cyan-500/10 text-cyan-800 dark:text-cyan-300 border-cyan-500/30';
+      } else if (item.source.includes('El Día') || item.source.includes('ElDía')) {
+        badgeStyle = 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/30';
+      } else if (item.source.includes('Ahora')) {
+        badgeStyle = 'bg-indigo-500/10 text-indigo-800 dark:text-indigo-300 border-indigo-500/30';
+      } else if (item.source.includes('Argentino')) {
+        badgeStyle = 'bg-rose-500/10 text-rose-800 dark:text-rose-300 border-rose-500/30';
+      }
+
+      const cleanTitle = cleanClientText(item.title);
+      const cleanDesc = cleanClientText(item.description);
+
+      html += `
+        <div class="bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800/90 rounded-xl p-3.5 flex flex-col justify-between space-y-2.5 hover:border-cyan-500/40 transition-all shadow-2xs group">
+          <div class="space-y-2">
+            
+            <!-- Header badges -->
+            <div class="flex items-center justify-between gap-1.5 text-[10px]">
+              <span class="px-2 py-0.5 rounded border font-extrabold ${badgeStyle}">
+                ${item.source}
+              </span>
+
+              <div class="flex items-center gap-1">
+                <span class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-bold text-slate-600 dark:text-slate-400">
+                  ${item.tag}
+                </span>
+                <span class="font-mono font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  ${item.displayDate || 'Reciente'}
+                </span>
+              </div>
+            </div>
+
+            <!-- Título compacto -->
+            <h4 class="text-xs font-bold text-slate-900 dark:text-white leading-snug line-clamp-2 group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors">
+              ${cleanTitle}
+            </h4>
+
+            <!-- Snippet acotado de 2 líneas -->
+            <p class="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-snug">
+              ${cleanDesc}
+            </p>
+
+          </div>
+
+          <!-- Acciones compactas -->
+          <div class="pt-2 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2 text-[11px]">
+            <button 
+              onclick="abrirModalNoticia('${item.id}')"
+              class="px-2.5 py-1 rounded-lg bg-cyan-600/10 dark:bg-cyan-500/10 hover:bg-cyan-600/20 text-cyan-800 dark:text-cyan-300 border border-cyan-500/20 font-bold transition-all text-[11px]"
+            >
+              📖 Leer noticia
+            </button>
+
+            <a 
+              href="${item.link}" 
+              target="_blank" 
+              rel="noopener noreferrer"
+              class="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 font-bold transition-colors text-[11px] flex items-center gap-0.5"
+              title="Abrir en ${item.source}"
+            >
+              <span>Portal</span> ↗
+            </a>
+          </div>
+        </div>
+      `;
+    });
+
+    container.innerHTML = html;
+  }
+
+  function abrirModalNoticia(id) {
+    const item = cachedNoticias.find(n => n.id === id);
+    if (!item) return;
+
+    const cleanTitle = cleanClientText(item.title);
+    const cleanDesc = cleanClientText(item.description);
+
+    document.getElementById('modalNewsTitle').textContent = cleanTitle;
+    document.getElementById('modalNewsSource').textContent = item.source;
+    document.getElementById('modalNewsTag').textContent = item.tag;
+    document.getElementById('modalNewsDate').textContent = item.displayDate || 'Hoy';
+    
+    document.getElementById('modalNewsBody').innerHTML = `
+      <p class="font-medium text-slate-800 dark:text-slate-200 leading-relaxed text-xs sm:text-sm">
+        ${cleanDesc}
+      </p>
+      <div class="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 space-y-1">
+        <p class="font-bold text-slate-800 dark:text-slate-200">ℹ️ Cobertura directa de ${item.source}</p>
+        <p class="text-[11px]">Artículo periodístico publicado por el medio local en cobertura sobre el seguimiento del Río Gualeguaychú.</p>
+      </div>
+    `;
+
+    const linkElem = document.getElementById('modalNewsLink');
+    if (linkElem) linkElem.href = item.link;
+
+    const modal = document.getElementById('modalNoticia');
+    if (modal) {
+      modal.classList.remove('hidden');
+      setTimeout(() => {
+        modal.classList.remove('opacity-0');
+      }, 10);
+    }
+  }
+
+  function cerrarModalNoticia() {
+    const modal = document.getElementById('modalNoticia');
+    modal.classList.add('opacity-0');
+    setTimeout(() => {
+      modal.classList.add('hidden');
+    }, 200);
+  }
+
+  function initChart() {
+    const ctx = document.getElementById('riverChartCanvas');
+    if (!ctx) return;
+
+    const isDark = document.documentElement.classList.contains('dark');
+    const textColor = isDark ? '#cbd5e1' : '#0f172a';
+    const gridColor = isDark ? '#1e293b' : '#cbd5e1';
+    const lineColor = isDark ? '#06b6d4' : '#0284c7';
+    const bgColor = isDark ? 'rgba(6, 182, 212, 0.15)' : 'rgba(2, 132, 199, 0.12)';
+    const pointColor = isDark ? '#0891b2' : '#0369a1';
+
+    riverChartInstance = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: 'Altura del Río (m)',
+            data: [],
+            borderColor: lineColor,
+            backgroundColor: bgColor,
+            borderWidth: 3.5,
+            fill: true,
+            tension: 0.3,
+            pointRadius: 3.5,
+            pointBackgroundColor: pointColor
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            display: true,
+            position: 'top',
+            labels: {
+              color: textColor,
+              font: { size: 12, weight: 'bold' },
+              boxWidth: 12
+            }
+          },
+          tooltip: {
+            backgroundColor: '#0f172a',
+            borderColor: '#334155',
+            borderWidth: 1,
+            titleColor: '#ffffff',
+            bodyColor: '#38bdf8',
+            bodyFont: { weight: 'bold' },
+            callbacks: {
+              label: function(context) {
+                return context.dataset.label + ': ' + context.parsed.y.toFixed(2) + ' m';
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { color: gridColor },
+            ticks: { color: textColor, font: { size: 11, weight: 'bold' } }
+          },
+          y: {
+            grid: { color: gridColor },
+            ticks: { color: textColor, font: { size: 11, weight: 'bold' } }
+          }
+        }
+      }
+    });
+  }
+
+  function updateChartTheme(isDark) {
+    if (!riverChartInstance) return;
+    const textColor = isDark ? '#cbd5e1' : '#0f172a';
+    const gridColor = isDark ? '#1e293b' : '#e2e8f0';
+
+    riverChartInstance.options.scales.x.grid.color = gridColor;
+    riverChartInstance.options.scales.x.ticks.color = textColor;
+    riverChartInstance.options.scales.x.ticks.font = { size: 11, weight: 'bold' };
+    riverChartInstance.options.scales.y.grid.color = gridColor;
+    riverChartInstance.options.scales.y.ticks.color = textColor;
+    riverChartInstance.options.scales.y.ticks.font = { size: 11, weight: 'bold' };
+    riverChartInstance.options.plugins.legend.labels.color = textColor;
+    riverChartInstance.options.plugins.legend.labels.font = { size: 12, weight: 'bold' };
+
+    if (cachedReadings && cachedReadings.length > 0) {
+      filtrarGrafico(currentRangeFilter);
+    } else {
+      if (riverChartInstance.data.datasets && riverChartInstance.data.datasets.length > 0) {
+        riverChartInstance.data.datasets[0].borderColor = isDark ? '#06b6d4' : '#0284c7';
+        riverChartInstance.data.datasets[0].backgroundColor = isDark ? 'rgba(6, 182, 212, 0.15)' : 'rgba(2, 132, 199, 0.12)';
+        riverChartInstance.data.datasets[0].pointBackgroundColor = isDark ? '#0891b2' : '#0369a1';
+      }
+      riverChartInstance.update();
+    }
+  }
+
+  function filtrarGrafico(range) {
+    currentRangeFilter = range;
+
+    document.querySelectorAll('.chart-range-btn').forEach(btn => {
+      btn.classList.remove('bg-cyan-600', 'text-white', 'shadow', 'font-bold', 'active');
+      btn.classList.add('text-slate-600', 'dark:text-slate-400', 'font-semibold');
+    });
+
+    const activeBtn = document.getElementById('btn-range-' + range);
+    if (activeBtn) {
+      activeBtn.classList.add('bg-cyan-600', 'text-white', 'shadow', 'font-bold', 'active');
+      activeBtn.classList.remove('text-slate-600', 'dark:text-slate-400');
+    }
+
+    if (!cachedReadings || cachedReadings.length === 0) return;
+
+    let totalPoints = cachedReadings.length;
+    let pointsToTake = totalPoints;
+
+    if (range === '24h') pointsToTake = 24;
+    else if (range === '48h') pointsToTake = 48;
+    else if (range === '3d') pointsToTake = 72;
+    else if (range === '1w') pointsToTake = 168;
+    else if (range === '1m') pointsToTake = 720;
+
+    const sliceData = cachedReadings.slice(Math.max(0, totalPoints - pointsToTake));
+
+    const labels = sliceData.map(d => d.fecha.slice(0,5) + ' ' + formatHoraPuntual(d.hora));
+    
+    // Toggles de puertos
+    const toggleLocal = document.getElementById('chartToggleLocal');
+    const toggleBoca = document.getElementById('chartToggleBoca');
+    let showLocal = toggleLocal ? toggleLocal.checked : true;
+    let showBoca = toggleBoca ? toggleBoca.checked : true;
+
+    if (!showLocal && !showBoca) {
+      showLocal = true;
+      if (toggleLocal) toggleLocal.checked = true;
+    }
+
+    const valuesLocal = sliceData.map(d => (d.altura !== null && d.altura !== undefined) ? parseFloat(d.altura) : null);
+    const valuesBoca = sliceData.map(d => (d.alturaBoca !== null && d.alturaBoca !== undefined) ? parseFloat(d.alturaBoca) : null);
+
+    // Calcular min y max considerando las series activas
+    const validValues = [];
+    if (showLocal) {
+      valuesLocal.forEach(v => { if (v !== null && !isNaN(v)) validValues.push(v); });
+    }
+    if (showBoca) {
+      valuesBoca.forEach(v => { if (v !== null && !isNaN(v)) validValues.push(v); });
+    }
+    if (validValues.length === 0) validValues.push(2.0, 2.5);
+
+    const minVal = Math.min(...validValues);
+    const maxVal = Math.max(...validValues);
+    
+    // Ajuste fino para acentuar pendientes
+    const padding = 0.20;
+    const yMin = Math.max(0, Math.floor((minVal - padding) * 10) / 10);
+    const yMaxTemp = Math.ceil((maxVal + padding) * 10) / 10;
+    const yMax = Math.max(yMaxTemp, yMin + 0.5);
+
+    const isDark = document.documentElement.classList.contains('dark');
+    const datasets = [];
+
+    // Dataset Puerto Local
+    if (showLocal) {
+      const localColor = isDark ? '#06b6d4' : '#0284c7';
+      const localBg = isDark ? 'rgba(6, 182, 212, 0.12)' : 'rgba(2, 132, 199, 0.08)';
+      datasets.push({
+        label: 'Puerto Local (m)',
+        data: valuesLocal,
+        borderColor: localColor,
+        backgroundColor: localBg,
+        borderWidth: 3,
+        fill: showBoca ? false : true,
+        tension: 0.3,
+        pointRadius: 3.5,
+        pointBackgroundColor: localColor
+      });
+    }
+
+    // Dataset Puerto Boca
+    if (showBoca) {
+      const bocaColor = isDark ? '#10b981' : '#059669';
+      const bocaBg = isDark ? 'rgba(16, 185, 129, 0.12)' : 'rgba(5, 150, 105, 0.08)';
+      datasets.push({
+        label: 'Puerto Boca (m)',
+        data: valuesBoca,
+        borderColor: bocaColor,
+        backgroundColor: bocaBg,
+        borderWidth: 3,
+        fill: false,
+        tension: 0.3,
+        pointRadius: 3.5,
+        pointBackgroundColor: bocaColor
+      });
+    }
+
+    // Colores para líneas de cotas críticas
+    const colorPaletteLight = ['#d97706', '#dc2626', '#4f46e5', '#7c3aed'];
+    const colorPaletteDark = ['#f59e0b', '#ef4444', '#818cf8', '#a78bfa'];
+    const colorPalette = isDark ? colorPaletteDark : colorPaletteLight;
+
+    if (cachedDetalles && cachedDetalles.length > 0) {
+      cachedDetalles.forEach((det, idx) => {
+        if (det.altura >= yMin && det.altura <= yMax) {
+          const cotaArr = new Array(labels.length).fill(det.altura);
+          const color = det.altura >= 3.5 ? (isDark ? '#ef4444' : '#dc2626') : det.altura >= 3.1 ? (isDark ? '#f59e0b' : '#d97706') : colorPalette[idx % colorPalette.length];
+          datasets.push({
+            label: `Cota ${det.altura.toFixed(2)}m (${det.comentario.slice(0,25)}...)`,
+            data: cotaArr,
+            borderColor: color,
+            borderWidth: 1.5,
+            borderDash: [5, 5],
+            pointRadius: 0,
+            fill: false
+          });
+        }
+      });
+    }
+
+    if (riverChartInstance) {
+      riverChartInstance.data.labels = labels;
+      riverChartInstance.data.datasets = datasets;
+      riverChartInstance.options.scales.y.min = yMin;
+      riverChartInstance.options.scales.y.max = yMax;
+      riverChartInstance.update();
+    }
+  }
+
+  // ==========================================
+  // REGISTRO DE SERVICE WORKER PARA PWA (ANDROID, IPHONE, PC, MAC)
+  // ==========================================
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function() {
+      navigator.serviceWorker.register('/sw.js').then(function(reg) {
+        console.log('PWA Service Worker registrado:', reg.scope);
+      }).catch(function(err) {
+        console.warn('Error registrando Service Worker:', err);
+      });
+    });
+  }
+
+  // ==============================================================================
+  // 1. INSTALACIÓN PWA (BANNER DIFERIDO Y PROMPT NATIVO EN CUALQUIER MOMENTO)
+  // ==============================================================================
+  // deferredPWAInstallPrompt inicializado al inicio del script
+
+  window.addEventListener('beforeinstallprompt', function(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    deferredPWAInstallPrompt = e;
+    actualizarBannerPWA();
+  });
+
+  window.addEventListener('appinstalled', function() {
+    deferredPWAInstallPrompt = null;
+    actualizarBannerPWA();
+    if (typeof toastr !== 'undefined') {
+      toastr.success("¡La aplicación se instaló correctamente en tu pantalla de inicio!", "INSTALACIÓN EXITOSA");
+    }
+  });
+
+  function actualizarBannerPWA() {
+    const banner = document.getElementById('pwaInstallBanner');
+    const btn = document.getElementById('btnTriggerPwaInstall');
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+    if (isStandalone) {
+      if (btn) {
+        btn.innerHTML = '<span>✅ App en Pantalla de Inicio</span>';
+        btn.className = 'w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold text-xs border border-emerald-500/30 flex items-center justify-center gap-2 cursor-default';
+        btn.onclick = null;
+      }
+      return;
+    }
+
+    if (deferredPWAInstallPrompt && btn) {
+      btn.innerHTML = '<span>⚡ Instalar App en este Dispositivo</span>';
+      btn.className = 'w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer ring-2 ring-emerald-500/30 animate-pulse';
+    }
+  }
+
+  function desencadenarInstalacionPWA() {
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    if (isIOS) {
+      abrirModalInstallPwa();
+      return;
+    }
+
+    if (deferredPWAInstallPrompt) {
+      deferredPWAInstallPrompt.prompt();
+      deferredPWAInstallPrompt.userChoice.then(function(choiceResult) {
+        if (choiceResult.outcome === 'accepted') {
+          if (typeof toastr !== 'undefined') toastr.success("¡Gracias por instalar la aplicación!", "INSTALADA");
+        }
+        deferredPWAInstallPrompt = null;
+        actualizarBannerPWA();
+      });
+    } else {
+      abrirModalInstallPwa();
+    }
+  }
+
+  function abrirModalInstallPwa() {
+    const modal = document.getElementById('modalInstallPwaGuide');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    requestAnimationFrame(function() {
+      modal.classList.remove('opacity-0');
+    });
+  }
+
+  function cerrarModalInstallPwa() {
+    const modal = document.getElementById('modalInstallPwaGuide');
+    if (!modal) return;
+    modal.classList.add('opacity-0');
+    setTimeout(function() {
+      modal.classList.add('hidden');
+    }, 200);
+  }
+
+  // ==============================================================================
+  // 2. GENERADOR ACÚSTICO DE ALERTA SONORA (WEB AUDIO API - 100% CONFIABLE)
+  // ==============================================================================
+  let audioCtxInstance = null;
+
+  function getOrCreateAudioContext() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!audioCtxInstance) {
+        audioCtxInstance = new AudioCtx();
+      }
+      if (audioCtxInstance.state === 'suspended') {
+        audioCtxInstance.resume();
+      }
+      return audioCtxInstance;
+    } catch (e) {
+      console.warn("AudioContext no disponible:", e);
+      return null;
+    }
+  }
+
+  /**
+   * Emite un tono sonoro acústico de alerta hidrológica armónico de alta audibilidad
+   */
+  function probarTonoSonoroAlerta() {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) {
+      if (typeof toastr !== 'undefined') toastr.info("Tu navegador no soporta sintetizador de audio.", "AVISO");
+      return;
+    }
+
+    const t0 = ctx.currentTime;
+    
+    // Tono de Alerta Hidrológica Dual (880 Hz -> 1174 Hz)
+    const tones = [
+      { freq: 880, start: 0.05, duration: 0.18 },
+      { freq: 1174.66, start: 0.28, duration: 0.25 },
+      { freq: 880, start: 0.60, duration: 0.18 },
+      { freq: 1174.66, start: 0.83, duration: 0.35 }
+    ];
+
+    tones.forEach(tone => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(tone.freq, t0 + tone.start);
+
+      gain.gain.setValueAtTime(0.001, t0 + tone.start);
+      gain.gain.exponentialRampToValueAtTime(0.4, t0 + tone.start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + tone.start + tone.duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(t0 + tone.start);
+      osc.stop(t0 + tone.start + tone.duration + 0.05);
+    });
+
+    if ('vibrate' in navigator) {
+      try { navigator.vibrate([200, 100, 200, 100, 400]); } catch(e){}
+    }
+
+    if (typeof toastr !== 'undefined') {
+      toastr.info("🔊 Tono acústico reproducido correctamente en el dispositivo.", "SONIDO DE ALERTA");
+    }
+  }
+
+  // ==============================================================================
+  // 3. GESTOR DE NOTIFICACIONES PUSH SONORAS NATIVAS
+  // ==============================================================================
+  function actualizarEstadoPushBadgeUI() {
+    const badge = document.getElementById('pushStatusBadge');
+    if (!badge) return;
+
+    if (!('Notification' in window)) {
+      badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-400"></span> Push no soportado en este navegador';
+      badge.className = 'px-3 py-1 rounded-xl text-xs font-bold font-mono bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/30 flex items-center gap-1.5';
+      return;
+    }
+
+    if (Notification.permission === 'granted') {
+      badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Notificaciones Push Activas';
+      badge.className = 'px-3 py-1 rounded-xl text-xs font-bold font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5';
+      badge.onclick = null;
+      badge.style.cursor = 'default';
+    } else if (Notification.permission === 'denied') {
+      badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-rose-500"></span> Notificaciones Bloqueadas en el Navegador';
+      badge.className = 'px-3 py-1 rounded-xl text-xs font-bold font-mono bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/30 flex items-center gap-1.5';
+      badge.onclick = function() {
+        alert("Las notificaciones están bloqueadas en tu navegador. Puedes desbloquearlas tocando el ícono de candado o ajustes del sitio web junto a la barra de direcciones.");
+      };
+      badge.style.cursor = 'pointer';
+    } else {
+      badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span> Habilitar Avisos Push (Toca aquí)';
+      badge.className = 'px-3 py-1 rounded-xl text-xs font-bold font-mono bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30 flex items-center gap-1.5 cursor-pointer hover:bg-amber-500/20 transition-colors';
+      badge.onclick = solicitarPermisosPush;
+    }
+  }
+
+  function solicitarPermisosPush() {
+    if (!('Notification' in window)) {
+      alert("Este navegador no admite la API de notificaciones.");
+      return;
+    }
+
+    Notification.requestPermission().then(function(permission) {
+      actualizarEstadoPushBadgeUI();
+      if (permission === 'granted') {
+        if (typeof toastr !== 'undefined') toastr.success("¡Notificaciones Push activadas para alertas de cota!", "PERMISO CONCEDIDO");
+        dispararNotificacionNativa("🔔 Notificaciones Habilitadas", "Recibirás avisos sonoros cuando el Río Gualeguaychú alcance las cotas que configures.");
+      } else {
+        if (typeof toastr !== 'undefined') toastr.warning("No se concedieron permisos de notificación.", "AVISO");
+      }
+    });
+  }
+
+  function dispararNotificacionNativa(titulo, cuerpo) {
+    probarTonoSonoroAlerta();
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+          navigator.serviceWorker.ready.then(function(reg) {
+            reg.showNotification(titulo, {
+              body: cuerpo,
+              icon: 'https://lh3.googleusercontent.com/d/1EZ6JYZNcIlKy5aNtoZrGhveV4qK-Fx97',
+              badge: 'https://gualeguaychu.gov.ar/favicon.ico',
+              vibrate: [500, 200, 500, 200, 800],
+              tag: 'ggy-river-alert-' + Date.now(),
+              renotify: true,
+              requireInteraction: true
+            });
+          });
+          return;
+        }
+        
+        new Notification(titulo, {
+          body: cuerpo,
+          icon: 'https://lh3.googleusercontent.com/d/1EZ6JYZNcIlKy5aNtoZrGhveV4qK-Fx97'
+        });
+      } catch (e) {
+        console.warn("Fallo al disparar notificación nativa:", e);
+      }
+    }
+  }
+
+  function probarNotificacionPushSonora() {
+    if ('Notification' in window && Notification.permission !== 'granted') {
+      solicitarPermisosPush();
+      return;
+    }
+
+    const ultLocal = document.getElementById('mainHeightVal') ? document.getElementById('mainHeightVal').textContent.trim() : '3.10';
+    dispararNotificacionNativa(
+      "🚨 PRUEBA: Alerta de Río Gualeguaychú",
+      "Altura actual en Puerto Local: " + ultLocal + " m. ¡Sonido y vibración operativos!"
+    );
+    if (typeof toastr !== 'undefined') {
+      toastr.success("Aviso push y tono sonoro emitidos.", "PRUEBA COMPLETADA");
+    }
+  }
+
+  // ==============================================================================
+  // 4. GESTOR DE MÚLTIPLES ALERTAS (LOCAL + GOOGLE SHEETS 'alertas' + EMAIL)
+  // ==============================================================================
+  const LOCAL_ALERTS_KEY = 'ggy_alertas_usuario_v4';
+  const LOCAL_USER_EMAIL_KEY = 'ggy_user_email';
+
+  function obtenerAlertasLocales() {
+    try {
+      const data = localStorage.getItem(LOCAL_ALERTS_KEY);
+      return data ? JSON.parse(data) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function guardarAlertasLocales(alertas) {
+    try {
+      localStorage.setItem(LOCAL_ALERTS_KEY, JSON.stringify(alertas));
+    } catch (e) {}
+  }
+
+  function setPresetCota(val) {
+    const input = document.getElementById('alertaAlturaInput');
+    if (input) {
+      input.value = Number(val).toFixed(2);
+      input.focus();
+    }
+  }
+
+  function sincronizarAlertasUI() {
+    const container = document.getElementById('alertsListContainer');
+    const emailMem = localStorage.getItem(LOCAL_USER_EMAIL_KEY) || '';
+    const emailInput = document.getElementById('alertaEmailInput');
+    if (emailInput && !emailInput.value && emailMem) {
+      emailInput.value = emailMem;
+    }
+
+    // Cargar primero de memoria local para visualización instantánea
+    const alertasLocales = obtenerAlertasLocales();
+    renderizarListaAlertasUI(alertasLocales);
+
+    // Intentar sincronizar con Google Apps Script o Servidor Web
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success && Array.isArray(res.alertas)) {
+            // Combinar alertas del backend con locales
+            const map = {};
+            alertasLocales.forEach(a => map[a.id] = a);
+            res.alertas.forEach(a => map[a.id] = a);
+            const fusion = Object.values(map);
+            guardarAlertasLocales(fusion);
+            renderizarListaAlertasUI(fusion);
+          }
+        })
+        .withFailureHandler(function(err) {
+          console.warn("No se pudo sincronizar alertas con Apps Script:", err);
+        })
+        .obtenerAlertas(emailMem);
+    } else {
+      // Entorno API Node / Express
+      fetch('/api/alerts' + (emailMem ? '?email=' + encodeURIComponent(emailMem) : ''))
+        .then(r => r.json())
+        .then(data => {
+          if (data && data.success && Array.isArray(data.alerts)) {
+            const map = {};
+            alertasLocales.forEach(a => map[a.id] = a);
+            data.alerts.forEach(a => map[a.id] = a);
+            const fusion = Object.values(map);
+            guardarAlertasLocales(fusion);
+            renderizarListaAlertasUI(fusion);
+          }
+        })
+        .catch(err => {
+          console.warn("Offline o error al consultar /api/alerts:", err);
+        });
+    }
+  }
+
+  function procesarCreacionAlerta() {
+    const puertoRadios = document.getElementsByName('alertaPuerto');
+    let puertoSeleccionado = 'Puerto Local';
+    for (let i = 0; i < puertoRadios.length; i++) {
+      if (puertoRadios[i].checked) {
+        puertoSeleccionado = puertoRadios[i].value;
+        break;
+      }
+    }
+
+    const alturaInput = document.getElementById('alertaAlturaInput');
+    const emailInput = document.getElementById('alertaEmailInput');
+    const btnGuardar = document.getElementById('btnGuardarAlerta');
+
+    const umbralNum = parseFloat(String(alturaInput ? alturaInput.value : '').replace(',', '.'));
+    const emailVal = String(emailInput ? emailInput.value : '').trim().toLowerCase();
+
+    if (isNaN(umbralNum) || umbralNum <= 0.5 || umbralNum > 15) {
+      if (typeof toastr !== 'undefined') toastr.error("Ingresa una altura válida entre 0.50 y 12.00 metros.", "DATO INVÁLIDO");
+      else alert("Ingresa una altura válida entre 0.50 y 12.00 metros.");
+      return;
+    }
+
+    if (!emailVal || !emailVal.includes('@') || !emailVal.includes('.')) {
+      if (typeof toastr !== 'undefined') toastr.error("Ingresa un correo electrónico válido.", "DATO INVÁLIDO");
+      else alert("Ingresa un correo electrónico válido.");
+      return;
+    }
+
+    // Recordar email del usuario en el dispositivo
+    localStorage.setItem(LOCAL_USER_EMAIL_KEY, emailVal);
+
+    // Si las notificaciones push aún no están concedidas, solicitar permiso amablemente
+    if ('Notification' in window && Notification.permission === 'default') {
+      solicitarPermisosPush();
+    }
+
+    // Feedback visual en botón
+    if (btnGuardar) {
+      btnGuardar.disabled = true;
+      btnGuardar.innerHTML = '<span>⏳ Guardando alerta en Google Sheets...</span>';
+    }
+
+    const alertaObj = {
+      id: 'ALT_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      email: emailVal,
+      puerto: puertoSeleccionado,
+      alturaUmbral: umbralNum,
+      tokenPush: '',
+      fechaCreacion: new Date().toLocaleDateString('es-AR') + ' ' + new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }),
+      ultimaNotificacion: ''
+    };
+
+    function finalizarGuardadoExitoso(objGuardado, customMsg, superada) {
+      const alertas = obtenerAlertasLocales();
+      // Evitar duplicar en local si ya estaba
+      const filtradas = alertas.filter(a => a.id !== objGuardado.id);
+      filtradas.unshift(objGuardado);
+      guardarAlertasLocales(filtradas);
+      renderizarListaAlertasUI(filtradas);
+
+      if (btnGuardar) {
+        btnGuardar.disabled = false;
+        btnGuardar.innerHTML = '<span>🔔 Activar Alerta (Push Sonora + Email)</span>';
+      }
+
+      // Tono de confirmación
+      probarTonoSonoroAlerta();
+
+      const msg = customMsg || ("Alerta configurada para " + objGuardado.puerto + " en " + objGuardado.alturaUmbral.toFixed(2) + " m. Recibirás avisos sonoros y correos a " + objGuardado.email);
+      const title = superada ? "¡COTA ALCANZADA - CORREO ENVIADO!" : "¡ALERTA EN BASE DE DATOS!";
+
+      if (typeof toastr !== 'undefined') {
+        toastr.success(msg, title, { timeOut: 7000 });
+      }
+
+      // Reevaluar con la altura actual en vivo
+      const ultLocal = document.getElementById('mainHeightVal') ? parseFloat(document.getElementById('mainHeightVal').textContent) : null;
+      const ultBoca = document.getElementById('bocaHeightVal') ? parseFloat(document.getElementById('bocaHeightVal').textContent) : null;
+      verificarAlertasEnTiempoReal(ultLocal, ultBoca);
+    }
+
+    function falloGuardado(errMsg) {
+      if (btnGuardar) {
+        btnGuardar.disabled = false;
+        btnGuardar.innerHTML = '<span>🔔 Activar Alerta (Push Sonora + Email)</span>';
+      }
+      if (typeof toastr !== 'undefined') toastr.error(errMsg || "Error al registrar la alerta", "ERROR");
+      else alert("Error: " + errMsg);
+    }
+
+    // Llamar a Google Apps Script si está disponible
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.success) {
+            alertaObj.id = res.id || alertaObj.id;
+            alertaObj.ultimaNotificacion = res.ultimaNotificacion || '';
+            finalizarGuardadoExitoso(alertaObj, res.message, res.superada);
+          } else {
+            falloGuardado(res ? res.error : "Error desconocido");
+          }
+        })
+        .withFailureHandler(function(err) {
+          console.warn("Fallo guardando en Google Sheets, guardando localmente:", err);
+          finalizarGuardadoExitoso(alertaObj);
+        })
+        .guardarAlerta(emailVal, puertoSeleccionado, umbralNum, '');
+    } else {
+      // Llamada API servidor Express
+      fetch('/api/alerts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailVal,
+          puerto: puertoSeleccionado,
+          alturaUmbral: umbralNum
+        })
+      })
+      .then(r => r.json())
+      .then(res => {
+        if (res && res.success) {
+          finalizarGuardadoExitoso(res.alert || alertaObj, res.message, res.superada);
+        } else {
+          falloGuardado(res ? res.error : "Error en servidor");
+        }
+      })
+      .catch(err => {
+        console.warn("Fallo fetch /api/alerts, almacenando localmente:", err);
+        finalizarGuardadoExitoso(alertaObj);
+      });
+    }
+  }
+
+  function eliminarAlertaItem(idAlerta) {
+    if (!confirm("¿Deseas eliminar permanentemente esta alerta de cota?")) {
+      return;
+    }
+
+    let alertas = obtenerAlertasLocales();
+    alertas = alertas.filter(a => a.id !== idAlerta);
+    guardarAlertasLocales(alertas);
+    renderizarListaAlertasUI(alertas);
+
+    if (typeof toastr !== 'undefined') {
+      toastr.info("Alerta eliminada correctamente.", "ALERTA REMOVIDA");
+    }
+
+    // Sincronizar borrado con Google Apps Script o Servidor
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run.eliminarAlerta(idAlerta);
+    } else {
+      fetch('/api/alerts/' + encodeURIComponent(idAlerta), { method: 'DELETE' }).catch(function(){});
+    }
+  }
+
+  function renderizarListaAlertasUI(alertas) {
+    const container = document.getElementById('alertsListContainer');
+    const badgeCount = document.getElementById('alertCountBadge');
+    if (!container) return;
+
+    if (badgeCount) {
+      const cant = (alertas && alertas.length) || 0;
+      badgeCount.textContent = cant + (cant === 1 ? ' activa' : ' activas');
+    }
+
+    if (!alertas || alertas.length === 0) {
+      container.innerHTML = `
+        <div class="p-6 rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 text-center space-y-2 bg-slate-50/50 dark:bg-slate-950/30">
+          <div class="text-3xl">📭</div>
+          <h5 class="text-xs font-bold text-slate-700 dark:text-slate-300">No tienes alertas configuradas todavía</h5>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+            Configura una cota en el formulario de la izquierda (ej: 3.50 m en Puerto Local) para recibir avisos sonoros y por email cuando el agua alcance esa altura.
+          </p>
+        </div>
+      `;
+      return;
+    }
+
+    // Obtener alturas actuales mostradas en el dashboard
+    const altLocalActual = document.getElementById('mainHeightVal') ? parseFloat(document.getElementById('mainHeightVal').textContent) : null;
+    const altBocaActual = document.getElementById('bocaHeightVal') ? parseFloat(document.getElementById('bocaHeightVal').textContent) : null;
+
+    let html = '';
+    alertas.forEach(function(item) {
+      const umbral = parseFloat(item.alturaUmbral);
+      const isLocal = item.puerto === 'Puerto Local';
+      const puertoColor = isLocal ? 'text-cyan-600 dark:text-cyan-400 bg-cyan-500/10 border-cyan-500/30' : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
+      const puertoIcon = isLocal ? '📍' : '⚓';
+
+      // Comprobar estado respecto al río en vivo
+      let alturaCorrespondiente = isLocal ? altLocalActual : (altBocaActual || altLocalActual);
+      let superada = false;
+      if (alturaCorrespondiente !== null && !isNaN(alturaCorrespondiente) && alturaCorrespondiente >= umbral) {
+        superada = true;
+      }
+
+      html += `
+        <div class="p-3.5 rounded-xl border ${superada ? 'border-rose-500/50 bg-rose-500/10 shadow-sm' : 'border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900'} flex items-center justify-between gap-3 transition-all hover:shadow-xs">
+          
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold font-mono border ${puertoColor}">
+                ${puertoIcon} ${cleanClientText(item.puerto)}
+              </span>
+              
+              <span class="text-sm font-black font-mono text-slate-900 dark:text-white">
+                ${umbral.toFixed(2)} m
+              </span>
+
+              ${superada ? `
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold font-mono bg-rose-600 text-white animate-pulse">
+                  🚨 ¡COTA ALCANZADA! (${alturaCorrespondiente.toFixed(2)}m)
+                </span>
+              ` : `
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                  📡 En Monitoreo Activo
+                </span>
+              `}
+            </div>
+
+            <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              <span>✉️ ${cleanClientText(item.email)}</span>
+              <span>•</span>
+              <span class="font-mono text-[10px]">📅 ${cleanClientText(item.fechaCreacion || 'Activa')}</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 flex-shrink-0">
+            ${superada ? `
+              <button 
+                onclick="probarTonoSonoroAlerta()" 
+                class="p-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold transition-colors cursor-pointer"
+                title="Emitir tono sonoro acústico"
+              >
+                🔊
+              </button>
+            ` : ''}
+
+            <button 
+              onclick="eliminarAlertaItem('${item.id}')" 
+              class="px-2.5 py-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 border border-transparent text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+              title="Eliminar esta alerta"
+            >
+              <span>🗑️</span>
+              <span class="hidden sm:inline">Eliminar</span>
+            </button>
+          </div>
+
+        </div>
+      `;
+    });
+
+    container.innerHTML = html;
+  }
+
+  /**
+   * Revisa en tiempo real las alertas activas en el dispositivo y dispara sonido + push si se alcanza el umbral
+   */
+  let lastRealtimeAlertNotice = 0;
+  function verificarAlertasEnTiempoReal(alturaLocal, alturaBoca) {
+    const alertas = obtenerAlertasLocales();
+    if (!alertas || alertas.length === 0) return;
+
+    // Actualizar badges visuales en la lista
+    renderizarListaAlertasUI(alertas);
+
+    const now = Date.now();
+    // Evitar ráfagas continuas de sonido en el mismo minuto
+    if (now - lastRealtimeAlertNotice < 60000) return;
+
+    for (let i = 0; i < alertas.length; i++) {
+      const a = alertas[i];
+      const umbral = parseFloat(a.alturaUmbral);
+      const isLocal = a.puerto === 'Puerto Local';
+      const altura = isLocal ? alturaLocal : (alturaBoca || alturaLocal);
+
+      if (typeof altura === 'number' && !isNaN(altura) && altura >= umbral) {
+        lastRealtimeAlertNotice = now;
+        dispararNotificacionNativa(
+          "🚨 ALERTA HIDROLÓGICA: " + a.puerto,
+          "El río alcanzó " + altura.toFixed(2) + " m, superando tu umbral de " + umbral.toFixed(2) + " m."
+        );
+        break;
+      }
+    }
+  }
+
+  // Inicializaciones al cargar la página
+  window.addEventListener('DOMContentLoaded', function() {
+    actualizarEstadoPushBadgeUI();
+    actualizarBannerPWA();
+    sincronizarAlertasUI();
+  });
+</script>
+

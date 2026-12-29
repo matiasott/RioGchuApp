@@ -1,0 +1,6 @@
+{
+  "name": "Río Gualeguaychú",
+  "description": "Monitoreo en vivo, simulación topográfica de crecidas en mapa satelital y alertas anónimas para vecinos de Gualeguaychú.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

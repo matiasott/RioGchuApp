@@ -1,0 +1,1067 @@
+/**
+ * ==============================================================================
+ * SERVICIOS Y CONEXIÓN CON GOOGLE SHEETS
+ * ==============================================================================
+ * Archivo: servicios.gs
+ * Administra las lecturas, escrituras y consultas sobre las pestañas 'RIO' y 'DETALLES'
+ */
+
+const SPREADSHEET_ID = "1M3DBx_YGhm5VLLB_wxVr6mY_TEWgL_P0LGW5bWFAAW0";
+const SHEET_NAME_RIO = "RIO";
+const SHEET_NAME_DETALLES = "DETALLES";
+const SHEET_NAME_INFORMACIONES = "INFORMACIONES";
+
+/**
+ * Obtiene los registros históricos guardados en la pestaña 'RIO'
+ */
+function getRiverData() {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = ss.getSheetByName(SHEET_NAME_RIO);
+    
+    if (!sheet) {
+      sheet = ss.insertSheet(SHEET_NAME_RIO);
+      sheet.appendRow(["Fecha", "Hora", "Altura Puerto Local", "Altura Puerto Boca"]);
+      sheet.getRange("A1:D1").setFontWeight("bold").setBackground("#1e293b").setFontColor("#ffffff");
+      return { success: true, data: [] };
+    }
+    
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) {
+      return { success: true, data: [] };
+    }
+    
+    const numCols = Math.max(sheet.getLastColumn(), 4);
+    const displayValues = sheet.getRange(2, 1, lastRow - 1, numCols).getDisplayValues();
+    const rawValues = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
+    const rows = [];
+    
+    for (let i = 0; i < displayValues.length; i++) {
+      const fechaStr = String(displayValues[i][0] || '').trim();
+      const horaStr = String(displayValues[i][1] || '').trim();
+      const rawAlt = rawValues[i][2];
+      const altura = typeof rawAlt === 'number' ? rawAlt : parseFloat(String(displayValues[i][2] || '').replace(',', '.'));
+      
+      const rawAltBoca = rawValues[i][3];
+      const parsedBoca = typeof rawAltBoca === 'number' ? rawAltBoca : parseFloat(String(displayValues[i][3] || '').replace(',', '.'));
+      const alturaBoca = isNaN(parsedBoca) ? null : parsedBoca;
+      
+      if (fechaStr && !isNaN(altura)) {
+        // Calcular tendencia y flecha de Puerto Local respecto a la hora anterior
+        let tendencia = "Estacionario";
+        let flecha = "➡";
+        let diffLocal = 0;
+        
+        if (i > 0) {
+          const prevAlt = typeof rawValues[i-1][2] === 'number' ? rawValues[i-1][2] : parseFloat(String(displayValues[i-1][2] || '').replace(',', '.'));
+          if (!isNaN(prevAlt)) {
+            diffLocal = Math.round((altura - prevAlt) * 100) / 100;
+            if (altura > prevAlt + 0.005) {
+              tendencia = "Crece";
+              flecha = "⬆";
+            } else if (altura < prevAlt - 0.005) {
+              tendencia = "Baja";
+              flecha = "⬇";
+            }
+          }
+        }
+        
+        // Calcular tendencia y flecha de Puerto Boca respecto a la hora anterior
+        let tendenciaBoca = "Estacionario";
+        let flechaBoca = "➡";
+        let diffBoca = 0;
+        
+        if (i > 0 && alturaBoca !== null) {
+          const prevAltBoca = typeof rawValues[i-1][3] === 'number' ? rawValues[i-1][3] : parseFloat(String(displayValues[i-1][3] || '').replace(',', '.'));
+          if (!isNaN(prevAltBoca)) {
+            diffBoca = Math.round((alturaBoca - prevAltBoca) * 100) / 100;
+            if (alturaBoca > prevAltBoca + 0.005) {
+              tendenciaBoca = "Crece";
+              flechaBoca = "⬆";
+            } else if (alturaBoca < prevAltBoca - 0.005) {
+              tendenciaBoca = "Baja";
+              flechaBoca = "⬇";
+            }
+          }
+        }
+        
+        let estado = "normal";
+        if (altura >= 3.50) estado = "evacuacion";
+        else if (altura >= 3.10) estado = "alerta";
+        
+        rows.push({
+          rowId: i + 2,
+          fecha: fechaStr,
+          hora: horaStr,
+          altura: altura,
+          alturaBoca: alturaBoca,
+          tendencia: tendencia,
+          flecha: flecha,
+          diffLocal: diffLocal,
+          tendenciaBoca: tendenciaBoca,
+          flechaBoca: flechaBoca,
+          diffBoca: diffBoca,
+          estado: estado
+        });
+      }
+    }
+    
+    return { success: true, data: rows };
+  } catch (error) {
+    Logger.log("Error en getRiverData: " + error.toString());
+    return { success: false, error: error.toString(), data: [] };
+  }
+}
+
+/**
+ * Obtiene la tabla de consecuencias y comentarios segun altura desde la pestaña 'DETALLES'
+ * Columnas: ALTURA | COMENTARIO | IMAGENES
+ */
+function getDetallesData() {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = ss.getSheetByName(SHEET_NAME_DETALLES);
+    
+    // Si la hoja no existe, la crea con datos iniciales de ejemplo
+    if (!sheet) {
+      sheet = ss.insertSheet(SHEET_NAME_DETALLES);
+      sheet.appendRow(["ALTURA", "COMENTARIO", "IMAGENES"]);
+      sheet.getRange("A1:C1").setFontWeight("bold").setBackground("#1e293b").setFontColor("#ffffff");
+      
+      // Datos de prueba/referencia
+      sheet.appendRow([2.20, "Corta el paso en camino bajo puerto, atracadero de embarcaciones", "https://drive.google.com/drive/folders/1pE_UdeDHjjqNKjOKp6Brd0FdHST2JWE2?usp=sharing"]);
+      sheet.appendRow([2.65, "Subió al Puerto, Rebasó calle de la ribera, agua en calzada de San Lorenzo", "https://drive.google.com/drive/folders/1pE_UdeDHjjqNKjOKp6Brd0FdHST2JWE2?usp=sharing"]);
+      sheet.appendRow([3.10, "Nivel de Alerta: Cierre preventivo de balnearios municipales y Costanera baja", "https://drive.google.com/drive/folders/1pE_UdeDHjjqNKjOKp6Brd0FdHST2JWE2?usp=sharing"]);
+      sheet.appendRow([3.50, "Nivel de Evacuación: Activación protocolo Defensa Civil, anegamientos en arroyo Gualeyán", "https://drive.google.com/drive/folders/1pE_UdeDHjjqNKjOKp6Brd0FdHST2JWE2?usp=sharing"]);
+    }
+    
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) {
+      return { success: true, data: [] };
+    }
+    
+    const values = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+    const detalles = [];
+    
+    for (let i = 0; i < values.length; i++) {
+      const altVal = parseFloat(String(values[i][0]).replace(',', '.'));
+      const comentario = String(values[i][1] || '').trim();
+      const imagenesUrl = String(values[i][2] || '').trim();
+      
+      if (!isNaN(altVal)) {
+        let fotos = [];
+        try {
+          fotos = getDriveFolderImageUrls(imagenesUrl);
+        } catch(e) {
+          Logger.log("Error cargando fotos de Drive: " + e.toString());
+        }
+
+        detalles.push({
+          rowId: i + 2,
+          altura: altVal,
+          comentario: comentario,
+          imagenes: imagenesUrl,
+          fotos: fotos
+        });
+      }
+    }
+    
+    // Ordenar por altura ascendente
+    detalles.sort((a, b) => a.altura - b.altura);
+    
+    return { success: true, data: detalles };
+  } catch (error) {
+    Logger.log("Error en getDetallesData: " + error.toString());
+    return { success: false, error: error.toString(), data: [] };
+  }
+}
+
+/**
+ * Función auxiliar para obtener las URLs directas de imagen de una carpeta de Google Drive
+ */
+function getDriveFolderImageUrls(folderUrl) {
+  try {
+    if (!folderUrl || folderUrl.indexOf("folders/") === -1) return [];
+    var folderId = folderUrl.split("folders/")[1].split("?")[0].split("/")[0];
+    if (!folderId) return [];
+    
+    var folder = DriveApp.getFolderById(folderId);
+    var files = folder.getFiles();
+    var images = [];
+    while (files.hasNext()) {
+      var file = files.next();
+      var mime = file.getMimeType();
+      if (mime.indexOf("image") !== -1) {
+        images.push({
+          id: file.getId(),
+          name: file.getName(),
+          url: "https://lh3.googleusercontent.com/d/" + file.getId()
+        });
+      }
+    }
+    return images;
+  } catch (e) {
+    Logger.log("Error en getDriveFolderImageUrls: " + e.toString());
+    return [];
+  }
+}
+
+/**
+ * Obtiene la lista de novedades y comunicados desde la pestaña 'INFORMACIONES'
+ * Columnas: NOVEDAD | TIPO | ENLACE | CELULAR | MAIL | ENTIDAD RESPONSABLE | MAS INFORMACION
+ */
+function getInformacionesData() {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = ss.getSheetByName(SHEET_NAME_INFORMACIONES);
+    
+    // Si no existe, la crea con la fila de ejemplo solicitada
+    if (!sheet) {
+      sheet = ss.insertSheet(SHEET_NAME_INFORMACIONES);
+      sheet.appendRow(["NOVEDAD", "TIPO", "ENLACE", "CELULAR", "MAIL", "ENTIDAD RESPONSABLE", "MAS INFORMACION"]);
+      sheet.getRange("A1:G1").setFontWeight("bold").setBackground("#1e293b").setFontColor("#ffffff");
+      
+      sheet.appendRow([
+        "Reparto alimento",
+        "HUMANITARIA",
+        "www.rastrosdeguale.ar",
+        "542215113895",
+        "matota@gmail.com",
+        "CANGREJOS SOLIDARIOS",
+        "ACA"
+      ]);
+    }
+    
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) {
+      return { success: true, data: [] };
+    }
+    
+    const values = sheet.getRange(2, 1, lastRow - 1, 7).getValues();
+    const list = [];
+    
+    for (let i = 0; i < values.length; i++) {
+      const novedad = String(values[i][0] || '').trim();
+      const tipo = String(values[i][1] || '').trim();
+      const enlace = String(values[i][2] || '').trim();
+      const celular = String(values[i][3] || '').trim();
+      const mail = String(values[i][4] || '').trim();
+      const entidad = String(values[i][5] || '').trim();
+      const masInformacion = String(values[i][6] || '').trim();
+      
+      if (novedad || tipo || entidad) {
+        list.push({
+          rowId: i + 2,
+          novedad: novedad,
+          tipo: tipo,
+          enlace: enlace,
+          celular: celular,
+          mail: mail,
+          entidad: entidad,
+          masInformacion: masInformacion
+        });
+      }
+    }
+    
+    return { success: true, data: list };
+  } catch (error) {
+    Logger.log("Error en getInformacionesData: " + error.toString());
+    return { success: false, error: error.toString(), data: [] };
+  }
+}
+
+/**
+ * Función combinada para traer todo en una sola llamada desde el cliente
+ */
+function getAppFullData() {
+  var riverRes = { success: false, data: [] };
+  var detallesRes = { success: false, data: [] };
+  var infoRes = { success: false, data: [] };
+  
+  try {
+    riverRes = getRiverData();
+  } catch (eRiver) {
+    Logger.log("Error en getRiverData: " + eRiver.toString());
+  }
+
+  try {
+    detallesRes = getDetallesData();
+  } catch (eDetalles) {
+    Logger.log("Error en getDetallesData: " + eDetalles.toString());
+  }
+
+  try {
+    infoRes = getInformacionesData();
+  } catch (eInfo) {
+    Logger.log("Error en getInformacionesData: " + eInfo.toString());
+  }
+
+  return {
+    success: (riverRes && riverRes.success) || (detallesRes && detallesRes.success),
+    riverData: (riverRes && riverRes.data) || [],
+    detallesData: (detallesRes && detallesRes.data) || [],
+    informacionesData: (infoRes && infoRes.data) || []
+  };
+}
+
+/**
+ * Permite agregar un nuevo registro manualmente a la hoja RIO
+ */
+function guardarRegistroManual(fecha, hora, altura, alturaBoca) {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = ss.getSheetByName(SHEET_NAME_RIO);
+    
+    if (!sheet) {
+      sheet = ss.insertSheet(SHEET_NAME_RIO);
+      sheet.appendRow(["Fecha", "Hora", "Altura Puerto Local", "Altura Puerto Boca"]);
+      sheet.getRange("A1:D1").setFontWeight("bold").setBackground("#1e293b").setFontColor("#ffffff");
+    }
+    
+    const alturaNum = parseFloat(String(altura).replace(',', '.'));
+    if (isNaN(alturaNum)) {
+      return { success: false, error: "El valor de altura debe ser numérico." };
+    }
+    
+    let bocaNum = "";
+    if (alturaBoca !== undefined && alturaBoca !== null && String(alturaBoca).trim() !== "") {
+      const parsedBoca = parseFloat(String(alturaBoca).replace(',', '.'));
+      if (!isNaN(parsedBoca)) bocaNum = parsedBoca;
+    }
+    
+    sheet.appendRow([fecha, hora, alturaNum, bocaNum]);
+    return { success: true, message: "Registro guardado exitosamente." };
+  } catch (e) {
+    return { success: false, error: e.toString() };
+  }
+}
+
+/**
+ * Permite guardar o actualizar un detalle/consecuencia por altura
+ */
+function guardarDetalleManual(altura, comentario, imagenes) {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let sheet = ss.getSheetByName(SHEET_NAME_DETALLES);
+    
+    if (!sheet) {
+      sheet = ss.insertSheet(SHEET_NAME_DETALLES);
+      sheet.appendRow(["ALTURA", "COMENTARIO", "IMAGENES"]);
+      sheet.getRange("A1:C1").setFontWeight("bold").setBackground("#1e293b").setFontColor("#ffffff");
+    }
+    
+    const altNum = parseFloat(String(altura).replace(',', '.'));
+    if (isNaN(altNum)) {
+      return { success: false, error: "La altura debe ser un número válido." };
+    }
+    
+    sheet.appendRow([altNum, comentario, imagenes || "https://drive.google.com/drive/folders/1pE_UdeDHjjqNKjOKp6Brd0FdHST2JWE2?usp=sharing"]);
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e.toString() };
+  }
+}
+
+/**
+ * Elimina una fila por número de índice en la pestaña RIO
+ */
+function eliminarFilaRegistro(rowIndex) {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const sheet = ss.getSheetByName(SHEET_NAME_RIO);
+    if (sheet && rowIndex > 1) {
+      sheet.deleteRow(rowIndex);
+      return { success: true };
+    }
+    return { success: false, error: "Índice de fila inválido." };
+  } catch (e) {
+    return { success: false, error: e.toString() };
+  }
+}
+
+/**
+ * Obtiene noticias recientes sobre el Río Gualeguaychú desde portales locales
+ */
+function cleanHtmlGs(input) {
+  if (!input) return '';
+  var str = String(input);
+  str = str.replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/&amp;/gi, '&');
+  str = str.replace(/<br\s*\/?>/gi, ' ').replace(/<\/p>/gi, ' ');
+  str = str.replace(/<[^>]*>/g, '');
+  str = str.replace(/&nbsp;/gi, ' ').replace(/&[^;]+;/g, ' ').replace(/\s+/g, ' ').trim();
+  return str;
+}
+
+function getNewsData() {
+  try {
+    const query = '("Río Gualeguaychú" OR ("Gualeguaychú" AND ("río" OR "cota" OR "crecida" OR "inundación" OR "puerto"))) when:3d';
+    const url = 'https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=es-419&gl=AR&ceid=AR:es-419';
+    const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (response.getResponseCode() === 200) {
+      const xml = response.getContentText();
+      const matches = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
+      const news = [];
+      const now = new Date();
+      for (var i = 0; i < matches.length; i++) {
+        var itemXml = matches[i];
+        var titleM = itemXml.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i);
+        var linkM = itemXml.match(/<link>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/link>/i);
+        var pubDateM = itemXml.match(/<pubDate>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/pubDate>/i);
+        var descM = itemXml.match(/<description>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/description>/i);
+
+        var title = titleM ? cleanHtmlGs(titleM[1]) : '';
+        var link = linkM ? linkM[1].trim() : '';
+        var pubDateStr = pubDateM ? pubDateM[1].trim() : '';
+        var desc = descM ? cleanHtmlGs(descM[1]) : '';
+
+        if (!pubDateStr) continue;
+        var itemDate = new Date(pubDateStr);
+        if (isNaN(itemDate.getTime())) continue;
+
+        var diffHours = Math.floor((now.getTime() - itemDate.getTime()) / (1000 * 60 * 60));
+
+        // Filtro estricto: máximo 3 días (72 horas) de antigüedad
+        if (diffHours < 0 || diffHours > 72) continue;
+
+        if (!desc || desc.indexOf('http') === 0 || desc.length < 15 || desc.indexOf('href=') !== -1) {
+          desc = 'Información periodística actualizada sobre la situación del Río Gualeguaychú.';
+        }
+
+        if (title && link) {
+          var source = 'Medio Local';
+          if (link.indexOf('maximaonline') !== -1 || title.indexOf('Máxima') !== -1) source = 'Máxima Online';
+          else if (link.indexOf('r2820') !== -1 || title.indexOf('R2820') !== -1) source = 'R2820';
+          else if (link.indexOf('eldiaonline') !== -1 || title.indexOf('El Día') !== -1) source = 'El Día Online';
+          else if (link.indexOf('ahora') !== -1 || title.indexOf('Ahora') !== -1) source = 'Ahora ElDía';
+          else if (link.indexOf('diarioelargentino') !== -1 || title.indexOf('Argentino') !== -1) source = 'El Argentino';
+
+          var lowerText = (title + ' ' + desc).toLowerCase();
+          var tag = 'Río & Cota';
+          if (lowerText.indexOf('evacua') !== -1 || lowerText.indexOf('inundac') !== -1 || lowerText.indexOf('anegam') !== -1) {
+            tag = 'Inundación & Evacuados';
+          } else if (lowerText.indexOf('solidar') !== -1 || lowerText.indexOf('donac') !== -1 || lowerText.indexOf('ayuda') !== -1) {
+            tag = 'Ayuda Solidaria';
+          } else if (lowerText.indexOf('defensa civil') !== -1 || lowerText.indexOf('alerta') !== -1 || lowerText.indexOf('comité') !== -1) {
+            tag = 'Defensa Civil';
+          }
+
+          var displayDate = 'Hace ' + diffHours + ' hs';
+          if (diffHours < 1) displayDate = 'Hace minutos';
+          else if (diffHours < 24) displayDate = 'Hoy (' + String(itemDate.getHours()).padStart(2, '0') + ':' + String(itemDate.getMinutes()).padStart(2, '0') + ' hs)';
+          else if (diffHours < 48) displayDate = 'Ayer';
+          else displayDate = 'Hace ' + Math.floor(diffHours / 24) + ' días';
+
+          news.push({
+            id: 'gs-news-' + i,
+            title: title,
+            link: link,
+            source: source,
+            pubDate: itemDate.toISOString(),
+            displayDate: displayDate,
+            hoursAgo: diffHours,
+            isRecent: true,
+            description: desc,
+            tag: tag
+          });
+        }
+      }
+      return { success: true, news: news };
+    }
+  } catch (e) {
+    Logger.log("Error en getNewsData: " + e.toString());
+  }
+
+  return {
+    success: true,
+    news: []
+  };
+}
+
+// ==============================================================================
+// SISTEMA DE ALERTAS DE ALTURA DE RÍO (Google Sheets 'alertas'/'ALETAS' + Email + Push)
+// ==============================================================================
+
+const HEADERS_ALERTAS = ["ID_Alerta", "Email", "Puerto", "Altura_Umbral", "Token_Push", "Fecha_Creacion", "Ultima_Notificacion"];
+
+/**
+ * Obtiene todas las pestañas de alertas existentes en la hoja de cálculo.
+ * Es tolerante y compatible tanto con 'alertas' como con 'ALETAS' (como figura en el documento).
+ * Repara automáticamente los encabezados si faltan o si se desfasaron.
+ */
+function getAllAlertasSheets(ss) {
+  if (!ss) ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const sheets = ss.getSheets();
+  const matched = [];
+
+  for (let i = 0; i < sheets.length; i++) {
+    const name = sheets[i].getName().trim().toLowerCase();
+    if (name === "alertas" || name === "aletas" || name === "alerta") {
+      matched.push(sheets[i]);
+    }
+  }
+
+  // Si no existe ninguna pestaña, crear 'alertas' por defecto
+  if (matched.length === 0) {
+    const newSheet = ss.insertSheet("alertas");
+    newSheet.getRange(1, 1, 1, 7).setValues([HEADERS_ALERTAS]);
+    newSheet.getRange("A1:G1")
+      .setFontWeight("bold")
+      .setBackground("#0f172a")
+      .setFontColor("#f8fafc");
+    newSheet.setFrozenRows(1);
+    matched.push(newSheet);
+  } else {
+    // Verificar y asegurar encabezados limpios en cada pestaña encontrada
+    matched.forEach(function(sh) {
+      try {
+        const colF = String(sh.getRange("F1").getValue() || '').trim();
+        const colG = String(sh.getRange("G1").getValue() || '').trim();
+        if (!colF || colF.includes("tima_Notificacion") || !colG) {
+          sh.getRange(1, 1, 1, 7).setValues([HEADERS_ALERTAS]);
+          sh.getRange("A1:G1")
+            .setFontWeight("bold")
+            .setBackground("#0f172a")
+            .setFontColor("#f8fafc");
+          sh.setFrozenRows(1);
+        }
+      } catch (eH) {
+        Logger.log("Error normalizando encabezados: " + eH.toString());
+      }
+    });
+  }
+
+  return matched;
+}
+
+/**
+ * Retorna la pestaña principal de alertas para consultas
+ */
+function getOrCreateAlertasSheet() {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const sheets = getAllAlertasSheets(ss);
+  return sheets[0];
+}
+
+/**
+ * Consulta la última cota registrada en la pestaña 'RIO' para comparar al instante
+ */
+function getUltimaCotaRio() {
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const rioSheet = ss.getSheetByName(SHEET_NAME_RIO);
+    if (!rioSheet) return { local: 2.05, boca: 1.92, hora: "19:00", fecha: "" };
+    
+    const lastRow = rioSheet.getLastRow();
+    if (lastRow <= 1) return { local: 2.05, boca: 1.92, hora: "19:00", fecha: "" };
+
+    const row = rioSheet.getRange(lastRow, 1, 1, 4).getValues()[0];
+    const fecha = String(row[0] || '').trim();
+    const hora = String(row[1] || '').trim();
+    const local = parseFloat(String(row[2]).replace(',', '.'));
+    const boca = row[3] !== "" && row[3] !== null && row[3] !== undefined ? parseFloat(String(row[3]).replace(',', '.')) : null;
+
+    return {
+      fecha: fecha,
+      hora: hora,
+      local: !isNaN(local) ? local : 2.05,
+      boca: boca !== null && !isNaN(boca) ? boca : 1.92
+    };
+  } catch (e) {
+    Logger.log("Error leyendo última cota de RIO: " + e.toString());
+    return { local: 2.05, boca: 1.92, hora: "19:00", fecha: "" };
+  }
+}
+
+/**
+ * Función robusta para envío de correo de alerta con fallback
+ */
+function enviarEmailAlerta(email, puerto, alturaActual, umbralNum, idAlerta, horaMedicion, fechaMedicion) {
+  try {
+    const altActStr = alturaActual.toFixed(2);
+    const umbralStr = umbralNum.toFixed(2);
+    
+    let prefijo = "🔔 [AVISO DE COTA] ";
+    if (alturaActual >= 3.50) prefijo = "🚨 [EVACUACIÓN] ";
+    else if (alturaActual >= 3.10) prefijo = "⚠️ [ALERTA] ";
+
+    const asunto = prefijo + "Río Gualeguaychú: " + altActStr + " m en " + puerto + " (Superó cota " + umbralStr + " m)";
+
+    const webAppUrl = (typeof ScriptApp !== 'undefined' && ScriptApp.getService && ScriptApp.getService().getUrl()) 
+      ? ScriptApp.getService().getUrl() 
+      : "https://gualeguaychu.gov.ar/alturadelrio";
+
+    const unsubscribeUrl = webAppUrl + (webAppUrl.indexOf('?') === -1 ? '?' : '&') + "action=desuscribir&id=" + encodeURIComponent(idAlerta);
+
+    const htmlBody = generarPlantillaEmailAlerta(
+      email,
+      puerto,
+      alturaActual,
+      umbralNum,
+      unsubscribeUrl,
+      idAlerta,
+      horaMedicion,
+      fechaMedicion
+    );
+
+    // 1. Intentar con MailApp
+    try {
+      MailApp.sendEmail({
+        to: email,
+        subject: asunto,
+        htmlBody: htmlBody,
+        name: "Monitoreo Río Gualeguaychú"
+      });
+      Logger.log("✓ MailApp: Correo enviado a " + email + " por cota " + umbralStr + "m (" + altActStr + "m)");
+      return { success: true, servicio: "MailApp" };
+    } catch (eMailApp) {
+      Logger.log("! Fallo MailApp (" + eMailApp.toString() + "). Intentando con GmailApp...");
+      // 2. Fallback a GmailApp
+      GmailApp.sendEmail(email, asunto, "", {
+        htmlBody: htmlBody,
+        name: "Monitoreo Río Gualeguaychú"
+      });
+      Logger.log("✓ GmailApp: Correo enviado con éxito a " + email);
+      return { success: true, servicio: "GmailApp" };
+    }
+  } catch (errEnvio) {
+    Logger.log("x Error crítico enviando correo: " + errEnvio.toString());
+    return { success: false, error: errEnvio.toString() };
+  }
+}
+
+/**
+ * Guarda una nueva alerta en la base de datos (pestaña 'alertas' y 'ALETAS')
+ * - Compara INMEDIATAMENTE contra la última cota registrada en RIO.
+ * - Si Altura_Actual >= Altura_Umbral, dispara el correo de alerta en el acto.
+ * - Registra la fecha de creación y si se notificó de inmediato.
+ */
+function guardarAlerta(email, puerto, alturaUmbral, tokenPush) {
+  try {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || cleanEmail.indexOf('@') === -1 || cleanEmail.indexOf('.') === -1) {
+      return { success: false, error: "Ingresa un correo electrónico válido." };
+    }
+
+    const cleanPuerto = String(puerto || 'Puerto Local').trim();
+    if (cleanPuerto !== "Puerto Local" && cleanPuerto !== "Puerto Boca") {
+      return { success: false, error: "El puerto debe ser 'Puerto Local' o 'Puerto Boca'." };
+    }
+
+    const umbralNum = parseFloat(String(alturaUmbral).replace(',', '.'));
+    if (isNaN(umbralNum) || umbralNum <= 0.5 || umbralNum > 15) {
+      return { success: false, error: "La altura umbral debe ser un número válido entre 0.50 y 15.00 metros." };
+    }
+
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const alertSheets = getAllAlertasSheets(ss);
+    const primarySheet = alertSheets[0];
+    const lastRow = primarySheet.getLastRow();
+    
+    // Verificar si ya existe una alerta activa idéntica para este email + puerto + altura
+    if (lastRow > 1) {
+      const data = primarySheet.getRange(2, 1, lastRow - 1, 4).getValues();
+      for (let i = 0; i < data.length; i++) {
+        const rowEmail = String(data[i][1] || '').trim().toLowerCase();
+        const rowPuerto = String(data[i][2] || '').trim();
+        const rowUmbral = parseFloat(String(data[i][3]).replace(',', '.'));
+        if (rowEmail === cleanEmail && rowPuerto === cleanPuerto && Math.abs(rowUmbral - umbralNum) < 0.01) {
+          return { success: false, error: "Ya tienes una alerta activa registrada para " + cleanPuerto + " en " + umbralNum.toFixed(2) + " m." };
+        }
+      }
+    }
+
+    const idAlerta = "ALT_" + Utilities.formatDate(new Date(), "GMT-3", "yyyyMMddHHmmss") + "_" + Math.floor(Math.random() * 10000);
+    const fechaCreacion = Utilities.formatDate(new Date(), "GMT-3", "dd/MM/yyyy HH:mm:ss");
+    const token = tokenPush ? String(tokenPush).trim() : "";
+
+    // 1. Obtener última cota del río en la base de datos
+    const ultimasCotizaciones = getUltimaCotaRio();
+    const alturaActual = cleanPuerto === "Puerto Boca" ? ultimasCotizaciones.boca : ultimasCotizaciones.local;
+
+    let emailEnviadoEnRegistro = false;
+    let ultimaNotificacionStr = "";
+
+    // 2. COMPARAR CON LA ÚLTIMA COTA DESDE QUE SE CREA:
+    // Si la altura actual es igual o superior al umbral fijado, se activa y manda el correo de inmediato
+    if (typeof alturaActual === 'number' && !isNaN(alturaActual) && alturaActual >= umbralNum) {
+      Logger.log("¡Cota alcanzada al crear alerta! Actual: " + alturaActual + "m >= Umbral: " + umbralNum + "m. Enviando correo...");
+      const resEnvio = enviarEmailAlerta(
+        cleanEmail, 
+        cleanPuerto, 
+        alturaActual, 
+        umbralNum, 
+        idAlerta, 
+        ultimasCotizaciones.hora, 
+        ultimasCotizaciones.fecha
+      );
+
+      if (resEnvio.success) {
+        emailEnviadoEnRegistro = true;
+        ultimaNotificacionStr = fechaCreacion;
+      }
+    }
+
+    // 3. Escribir la alerta en todas las pestañas de alertas existentes (ej: 'ALETAS' y 'alertas')
+    const filaNueva = [idAlerta, cleanEmail, cleanPuerto, umbralNum, token, fechaCreacion, ultimaNotificacionStr];
+    alertSheets.forEach(function(sh) {
+      sh.appendRow(filaNueva);
+    });
+
+    Logger.log("Alerta guardada en base de datos (" + alertSheets.length + " hojas actualizadas): " + idAlerta);
+
+    let mensajeResultado = "";
+    if (emailEnviadoEnRegistro) {
+      mensajeResultado = "¡Alerta guardada en la base de datos! Como el río se encuentra en " + alturaActual.toFixed(2) + " m (alcanzando o superando tu cota de " + umbralNum.toFixed(2) + " m), se ha enviado el correo de alerta de inmediato a " + cleanEmail + ".";
+    } else {
+      mensajeResultado = "¡Alerta registrada en la base de datos! Recibirás avisos sonoros y un correo electrónico cuando el río en " + cleanPuerto + " alcance o supere los " + umbralNum.toFixed(2) + " m (altura actual: " + alturaActual.toFixed(2) + " m).";
+    }
+
+    return {
+      success: true,
+      id: idAlerta,
+      email: cleanEmail,
+      puerto: cleanPuerto,
+      alturaUmbral: umbralNum,
+      alturaActual: alturaActual,
+      superada: (alturaActual >= umbralNum),
+      emailEnviado: emailEnviadoEnRegistro,
+      fechaCreacion: fechaCreacion,
+      ultimaNotificacion: ultimaNotificacionStr,
+      message: mensajeResultado
+    };
+  } catch (err) {
+    Logger.log("Error en guardarAlerta: " + err.toString());
+    return { success: false, error: err.toString() };
+  }
+}
+
+/**
+ * Elimina una alerta por su ID_Alerta en todas las pestañas existentes
+ */
+function eliminarAlerta(idAlerta) {
+  try {
+    if (!idAlerta) return { success: false, error: "ID de alerta no especificado." };
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const alertSheets = getAllAlertasSheets(ss);
+    let eliminada = false;
+
+    alertSheets.forEach(function(sheet) {
+      const lastRow = sheet.getLastRow();
+      if (lastRow > 1) {
+        const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (let i = ids.length - 1; i >= 0; i--) {
+          if (String(ids[i][0]).trim() === String(idAlerta).trim()) {
+            sheet.deleteRow(i + 2);
+            eliminada = true;
+          }
+        }
+      }
+    });
+
+    if (eliminada) {
+      return { success: true, message: "Alerta eliminada correctamente de la base de datos." };
+    }
+    return { success: false, error: "No se encontró la alerta con ID: " + idAlerta };
+  } catch (err) {
+    Logger.log("Error en eliminarAlerta: " + err.toString());
+    return { success: false, error: err.toString() };
+  }
+}
+
+/**
+ * Obtiene las alertas registradas para un usuario (o todas las activas)
+ */
+function obtenerAlertas(emailFiltro) {
+  try {
+    const sheet = getOrCreateAlertasSheet();
+    const lastRow = sheet.getLastRow();
+    if (lastRow <= 1) return { success: true, alertas: [] };
+
+    const values = sheet.getRange(2, 1, lastRow - 1, 7).getValues();
+    const alertas = [];
+    const filter = emailFiltro ? String(emailFiltro).trim().toLowerCase() : null;
+
+    for (let i = 0; i < values.length; i++) {
+      const id = String(values[i][0] || '').trim();
+      const email = String(values[i][1] || '').trim();
+      const puerto = String(values[i][2] || '').trim();
+      const umbral = parseFloat(String(values[i][3]).replace(',', '.'));
+      const token = String(values[i][4] || '').trim();
+      const creacion = String(values[i][5] || '').trim();
+      const ultimaNotif = String(values[i][6] || '').trim();
+
+      if (id && (!filter || email.toLowerCase() === filter)) {
+        alertas.push({
+          id: id,
+          email: email,
+          puerto: puerto,
+          alturaUmbral: umbral,
+          tokenPush: token,
+          fechaCreacion: creacion,
+          ultimaNotificacion: ultimaNotif
+        });
+      }
+    }
+    return { success: true, alertas: alertas };
+  } catch (err) {
+    Logger.log("Error en obtenerAlertas: " + err.toString());
+    return { success: false, error: err.toString(), alertas: [] };
+  }
+}
+
+/**
+ * Lógica de Verificación y Envío de Emails para el extractor periódico
+ * Compara las alturas de Puerto Local y Puerto Boca contra la base de datos.
+ * Siempre que la cota sea igual o superior, se activa y envía el correo.
+ */
+function verificarYEnviarAlertas(alturaLocal, alturaBoca) {
+  try {
+    // Si no se pasaron las cotas, consultarlas de la hoja RIO
+    if (typeof alturaLocal !== 'number' || isNaN(alturaLocal)) {
+      const ult = getUltimaCotaRio();
+      alturaLocal = ult.local;
+      if (typeof alturaBoca !== 'number') alturaBoca = ult.boca;
+    }
+
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const alertSheets = getAllAlertasSheets(ss);
+    const primarySheet = alertSheets[0];
+    const lastRow = primarySheet.getLastRow();
+    if (lastRow <= 1) return { success: true, procesadas: 0, enviadas: 0 };
+
+    const values = primarySheet.getRange(2, 1, lastRow - 1, 7).getValues();
+    const ahora = new Date();
+    const fechaHoraStr = Utilities.formatDate(ahora, "GMT-3", "dd/MM/yyyy HH:mm:ss");
+    let enviadas = 0;
+
+    for (let i = 0; i < values.length; i++) {
+      const idAlerta = String(values[i][0] || '').trim();
+      const email = String(values[i][1] || '').trim();
+      const puerto = String(values[i][2] || '').trim();
+      const umbral = parseFloat(String(values[i][3]).replace(',', '.'));
+      const ultimaNotifStr = String(values[i][6] || '').trim();
+
+      if (!idAlerta || !email || isNaN(umbral)) continue;
+
+      // Determinar altura del puerto correspondiente
+      let alturaActual = (puerto === "Puerto Boca") ? alturaBoca : alturaLocal;
+      if (typeof alturaActual !== 'number' || isNaN(alturaActual)) {
+        alturaActual = alturaLocal || alturaBoca;
+      }
+      if (typeof alturaActual !== 'number' || isNaN(alturaActual)) continue;
+
+      // Evaluar condición: Altura Actual >= Altura Umbral
+      if (alturaActual >= umbral) {
+        let debeNotificar = true;
+
+        if (ultimaNotifStr) {
+          // Si ya fue notificada, dejar una ventana prudente de 3 horas para no saturar al usuario
+          // pero garantizando que ante una crecida sostenida o nueva lectura se siga informando
+          try {
+            // Soportar formato ISO o dd/MM/yyyy HH:mm:ss
+            let timestampUltima = 0;
+            if (ultimaNotifStr.includes('/')) {
+              const partes = ultimaNotifStr.split(' ');
+              const dParts = partes[0].split('/');
+              const tParts = (partes[1] || '00:00:00').split(':');
+              const dObj = new Date(parseInt(dParts[2]), parseInt(dParts[1]) - 1, parseInt(dParts[0]), parseInt(tParts[0]), parseInt(tParts[1]));
+              timestampUltima = dObj.getTime();
+            } else {
+              timestampUltima = new Date(ultimaNotifStr).getTime();
+            }
+
+            if (!isNaN(timestampUltima) && timestampUltima > 0) {
+              const horasDiferencia = (ahora.getTime() - timestampUltima) / (1000 * 60 * 60);
+              if (horasDiferencia < 3) {
+                debeNotificar = false;
+              }
+            }
+          } catch (eDate) {
+            debeNotificar = true;
+          }
+        }
+
+        if (debeNotificar) {
+          const resEnvio = enviarEmailAlerta(
+            email, 
+            puerto, 
+            alturaActual, 
+            umbral, 
+            idAlerta, 
+            Utilities.formatDate(ahora, "GMT-3", "HH:mm"), 
+            Utilities.formatDate(ahora, "GMT-3", "dd/MM/yyyy")
+          );
+
+          if (resEnvio.success) {
+            enviadas++;
+            // Actualizar columna 7 (Ultima_Notificacion) en todas las hojas
+            alertSheets.forEach(function(sh) {
+              try {
+                sh.getRange(i + 2, 7).setValue(fechaHoraStr);
+              } catch (eUp) {}
+            });
+            Logger.log("Alerta periódica enviada a " + email + " por cota superada: " + alturaActual.toFixed(2) + "m >= " + umbral.toFixed(2) + "m");
+          }
+        }
+      }
+    }
+
+    return { success: true, procesadas: values.length, enviadas: enviadas };
+  } catch (err) {
+    Logger.log("Error en verificarYEnviarAlertas: " + err.toString());
+    return { success: false, error: err.toString() };
+  }
+}
+
+/**
+ * Genera la plantilla HTML para el correo de alerta.
+ * Diseño idéntico a la estética moderna de la página web:
+ * Paleta Slate-900 / Cyan / Rose, métricas grandes, tarjetas comparativas y botón de desuscripción.
+ */
+function generarPlantillaEmailAlerta(email, puerto, alturaActual, alturaUmbral, unsubscribeUrl, idAlerta, horaMedicion, fechaMedicion) {
+  const altActStr = alturaActual.toFixed(2);
+  const umbralStr = alturaUmbral.toFixed(2);
+  const diffVal = (alturaActual - alturaUmbral).toFixed(2);
+  const diffSign = (alturaActual - alturaUmbral) >= 0 ? "+" : "";
+  const horaStr = horaMedicion || Utilities.formatDate(new Date(), "GMT-3", "HH:mm");
+  const fechaStr = fechaMedicion || Utilities.formatDate(new Date(), "GMT-3", "dd/MM/yyyy");
+
+  let colorBadge = "#0284c7"; // Cyan
+  let bgBadge = "#0369a1";
+  let nivelTexto = "COTA SUPERADA";
+  let borderAccent = "#38bdf8";
+
+  if (alturaActual >= 3.50) {
+    colorBadge = "#f43f5e"; // Rose
+    bgBadge = "#be123c";
+    nivelTexto = "🚨 EVACUACIÓN";
+    borderAccent = "#f43f5e";
+  } else if (alturaActual >= 3.10) {
+    colorBadge = "#f59e0b"; // Amber
+    bgBadge = "#b45309";
+    nivelTexto = "⚠️ ALERTA";
+    borderAccent = "#f59e0b";
+  } else {
+    colorBadge = "#0ea5e9";
+    bgBadge = "#0369a1";
+    nivelTexto = "🔔 COTA ALCANZADA";
+    borderAccent = "#0ea5e9";
+  }
+
+  return `
+  <!DOCTYPE html>
+  <html>
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alerta Hidrológica Río Gualeguaychú</title>
+  </head>
+  <body style="margin: 0; padding: 0; background-color: #0b1329; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f1f5f9;">
+    <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #0b1329; padding: 30px 15px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 600px; background-color: #1e293b; border-radius: 16px; border: 1px solid #334155; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+            
+            <!-- Encabezado -->
+            <tr>
+              <td style="background-color: #0f172a; padding: 24px 30px; border-bottom: 2px solid ${colorBadge};">
+                <table border="0" cellpadding="0" cellspacing="0" width="100%">
+                  <tr>
+                    <td>
+                      <h1 style="margin: 0; font-size: 20px; font-weight: 800; color: #ffffff; letter-spacing: -0.5px;">
+                        🌊 RÍO GUALEGUAYCHÚ
+                      </h1>
+                      <p style="margin: 4px 0 0 0; font-size: 12px; color: #94a3b8; text-transform: uppercase; font-weight: 600; letter-spacing: 0.5px;">
+                        Sistema Oficial de Monitoreo & Alertas Tempranas
+                      </p>
+                    </td>
+                    <td align="right">
+                      <span style="display: inline-block; background-color: ${colorBadge}; color: #ffffff; padding: 6px 12px; border-radius: 20px; font-size: 11px; font-weight: 800; letter-spacing: 0.5px;">
+                        ${nivelTexto}
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Contenido Principal -->
+            <tr>
+              <td style="padding: 30px;">
+                <p style="margin: 0 0 16px 0; font-size: 15px; color: #cbd5e1; line-height: 1.6;">
+                  Hola, te informamos que la medición más reciente del río ha alcanzado o superado el umbral fijado en tu alerta personalizada:
+                </p>
+
+                <!-- Tarjeta de Medición -->
+                <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #0f172a; border-radius: 12px; border: 1px solid #334155; margin-bottom: 24px;">
+                  <tr>
+                    <td style="padding: 20px; text-align: center; border-right: 1px solid #334155; width: 50%;">
+                      <span style="font-size: 11px; color: #94a3b8; text-transform: uppercase; font-weight: 700; display: block; margin-bottom: 6px;">
+                        ALTURA ACTUAL (${puerto})
+                      </span>
+                      <span style="font-size: 38px; font-weight: 900; color: #38bdf8; font-family: monospace;">
+                        ${altActStr} <span style="font-size: 18px; color: #94a3b8;">m</span>
+                      </span>
+                    </td>
+                    <td style="padding: 20px; text-align: center; width: 50%;">
+                      <span style="font-size: 11px; color: #94a3b8; text-transform: uppercase; font-weight: 700; display: block; margin-bottom: 6px;">
+                        COTA DE TU ALERTA
+                      </span>
+                      <span style="font-size: 38px; font-weight: 900; color: #f43f5e; font-family: monospace;">
+                        ${umbralStr} <span style="font-size: 18px; color: #94a3b8;">m</span>
+                      </span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colspan="2" style="padding: 12px 20px; background-color: #1a2333; border-top: 1px solid #334155; text-align: center; font-size: 12px; color: #94a3b8;">
+                      📅 Medición registrada el <strong>${fechaStr} hs</strong>
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin: 0 0 24px 0; font-size: 13px; color: #94a3b8; line-height: 1.5;">
+                  Ten en cuenta las recomendaciones oficiales de Defensa Civil ante ascensos del nivel fluvial. Puedes consultar el estado horario, fotos de consecuencias y el gráfico en vivo en la aplicación web.
+                </p>
+
+                <!-- Botón hacia la App -->
+                <table border="0" cellpadding="0" cellspacing="0" width="100%">
+                  <tr>
+                    <td align="center">
+                      <a href="https://gualeguaychu.gov.ar/alturadelrio" target="_blank" style="display: inline-block; background-color: #0284c7; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 10px; font-weight: 700; font-size: 14px; box-shadow: 0 4px 12px rgba(2, 132, 199, 0.4);">
+                        Ver Monitoreo en Vivo ↗
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Pie de Correo con Enlace de Desuscripción en 1 Clic -->
+            <tr>
+              <td style="background-color: #0f172a; padding: 24px 30px; border-top: 1px solid #334155; text-align: center;">
+                <p style="margin: 0 0 12px 0; font-size: 12px; color: #64748b; line-height: 1.5;">
+                  Recibes este aviso porque configuraste una alerta para <strong>${email}</strong> en <strong>${puerto} (${umbralStr} m)</strong>.
+                </p>
+                <table border="0" cellpadding="0" cellspacing="0" align="center">
+                  <tr>
+                    <td>
+                      <a href="${unsubscribeUrl}" target="_blank" style="display: inline-block; background-color: #334155; color: #fca5a5; text-decoration: none; padding: 8px 16px; border-radius: 8px; font-size: 12px; font-weight: 700; border: 1px solid #ef4444;">
+                        🗑️ Desuscribir esta alerta con 1 clic
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin: 16px 0 0 0; font-size: 11px; color: #475569;">
+                  ID de Alerta: ${idAlerta} • Gualeguaychú, Entre Ríos, Argentina
+                </p>
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>
+  `;
+}
